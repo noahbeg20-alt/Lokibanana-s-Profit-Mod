@@ -71,6 +71,8 @@ public class DonutProfit implements ClientModInitializer {
                 mc.setScreen(new MenuScreen(history(mc)));
             }
             track(mc);
+            Nature.tick(mc);
+            Giveaway.tick();
         });
 
         ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
@@ -83,7 +85,10 @@ public class DonutProfit implements ClientModInitializer {
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("donutprofit", "hud"),
                 (graphics, delta) -> {
                     drawHud(graphics);
-                    if (!Minecraft.getInstance().options.hideGui) Popups.drawOnScreen(graphics);
+                    if (!Minecraft.getInstance().options.hideGui) {
+                        Popups.drawOnScreen(graphics);
+                        Giveaway.drawOnScreen(graphics);
+                    }
                 });
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) -> dispatcher.register(

@@ -31,6 +31,9 @@ final class MenuScreen extends Screen {
     private EditBox search;
     private String query = "";
     private int sub; // Money pages: 0 Payments, 1 Stats, 2 Pop-ups, 3 Sound
+    private int design; // Design pages: 0 Layout, 1 Nature
+    private int giveawayPage; // 0 Setup, 1 Box
+    private EditBox twitchBox, youtubeBox, commandBox;
     private final int[] mouse = new int[2];
 
     MenuScreen(History history) {
@@ -56,6 +59,35 @@ final class MenuScreen extends Screen {
         });
         search.visible = false;
         addWidget(search); // drawn by hand, on top of the panel
+        twitchBox = field(Settings.twitch, "Twitch name", 25, t -> Settings.twitch = t);
+        youtubeBox = field(Settings.youtube, "YouTube @name", 100, t -> Settings.youtube = t);
+        commandBox = field(Settings.command, "!join", 20, t -> Settings.command = t.replace(" ", ""));
+    }
+
+    private EditBox field(String value, String hint, int max, java.util.function.Consumer<String> change) {
+        EditBox box = new EditBox(font, 0, 0, 100, 10, Component.literal(hint));
+        box.setBordered(false);
+        box.setMaxLength(max);
+        box.setValue(value);
+        box.setHint(Component.literal(hint));
+        box.setResponder(change);
+        box.visible = false;
+        addWidget(box);
+        return box;
+    }
+
+    private void place(GuiGraphics g, EditBox box, int x, int y, int w, float delta) {
+        Ui.round(g, x, y, w, 14, Ui.CARD);
+        box.setX(x + 5);
+        box.setY(y + 3);
+        box.setWidth(w - 10);
+        box.render(g, mouse[0], mouse[1], delta);
+    }
+
+    @Override
+    public void removed() {
+        Settings.save();
+        super.removed();
     }
 
     @Override
@@ -193,6 +225,78 @@ final class MenuScreen extends Screen {
         button(g, x, y + 126, w, "Test Sound", false, Sounds::play);
     }
 
+    /** Click to turn one on, click it again to go back to normal. */
+    private void nature(GuiGraphics g, int x, int y, int w) {
+        int col = (w - 12) / 4;
+        g.drawString(font, "Sky", x, y + 2, Ui.TEXT);
+        g.drawString(font, "Weather", x, y + 54, Ui.TEXT);
+        for (int i = 0; i < 8; i++) {
+            int choice = i;
+            int bx = x + (i % 4) * (col + 4), row = (i / 4) * 17;
+            button(g, bx, y + 14 + row, col, Nature.SKIES[i], Settings.sky == i, () -> {
+                Settings.sky = Settings.sky == choice ? -1 : choice;
+                Settings.save();
+            });
+            button(g, bx, y + 66 + row, col, Nature.WEATHERS[i], Settings.weather == i, () -> {
+                Settings.weather = Settings.weather == choice ? -1 : choice;
+                Settings.save();
+            });
+        }
+    }
+
+    private void giveaway(GuiGraphics g, int x, int y, int w, float delta) {
+        int half = (w - 4) / 2;
+        button(g, x, y + 6, half, "Setup", giveawayPage == 0, () -> giveawayPage = 0);
+        button(g, x + half + 4, y + 6, half, "Box Style", giveawayPage == 1, () -> giveawayPage = 1);
+        if (giveawayPage == 1) {
+            int col = (w - 12) / 4;
+            for (int i = 0; i < 4; i++) {
+                int style = i;
+                button(g, x + i * (col + 4), y + 26, col, Giveaway.STYLES[i], Settings.giveawayStyle == i, () -> {
+                    Settings.giveawayStyle = style;
+                    Settings.save();
+                });
+            }
+            button(g, x, y + 44, w, "Position: " + Giveaway.CORNERS[Settings.giveawayCorner], false, () -> {
+                Settings.giveawayCorner = (Settings.giveawayCorner + 1) % Giveaway.CORNERS.length;
+                Settings.save();
+            });
+            Giveaway.draw(g, x + (w - 150) / 2, y + 70); // live preview
+            return;
+        }
+        EditBox[] boxes = {twitchBox, youtubeBox};
+        for (int p = 0; p < 3; p++) {
+            int platform = p, ry = y + 24 + p * 16;
+            int boxW = w * 45 / 100;
+            if (p < 2) place(g, boxes[p], x, ry, boxW, delta);
+            else g.drawString(font, "TikTok (TikFinity)", x + 5, ry + 3, Ui.TEXT);
+            button(g, x + boxW + 4, ry, 62, Chat.on(p) ? "Disconnect" : "Connect", Chat.on(p), () -> {
+                Settings.save();
+                Chat.toggle(platform);
+            });
+            String state = font.plainSubstrByWidth(Chat.status[p], w - boxW - 70);
+            g.drawString(font, state, x + boxW + 70, ry + 3,
+                    Chat.status[p].equals("Connected") ? Ui.GREEN : Ui.DIM);
+        }
+        g.drawString(font, "Join word:", x, y + 77, Ui.TEXT);
+        place(g, commandBox, x + 64, y + 74, w - 64, delta);
+        button(g, x, y + 92, half, "Time: " + Giveaway.MINUTES[Settings.giveawayTime] + " min", false, () -> {
+            Settings.giveawayTime = (Settings.giveawayTime + 1) % Giveaway.MINUTES.length;
+            Settings.save();
+        });
+        button(g, x + half + 4, y + 92, half, Giveaway.running ? "Cancel Giveaway" : "Start Giveaway",
+                Giveaway.running, () -> {
+                    if (Giveaway.running) Giveaway.stop();
+                    else if (!Settings.command.isBlank()) Giveaway.start();
+                });
+        g.drawString(font, "Entries: " + Giveaway.entries.size(), x, y + 112, Ui.TEXT);
+        if (Giveaway.running) return;
+        if (Giveaway.winner != null) {
+            g.drawString(font, "Winner: " + Giveaway.winner, x, y + 126, Ui.GREEN);
+            button(g, x, y + 140, half, "Reroll", false, Giveaway::pick);
+        }
+    }
+
     private static void volume(int change) {
         Settings.volume = Math.clamp(Settings.volume + change, 10, 100);
         Settings.save();
@@ -327,7 +431,17 @@ final class MenuScreen extends Screen {
         button(g, x + 6, y + 72, 52, "Design", tab == 3, () -> tab = 3);
         button(g, x + 6, y + h - 20, 52, "Close", false, this::onClose);
 
+        button(g, x + 6, y + 88, 52, "Giveaway", tab == 4, () -> tab = 4);
+        for (EditBox box : List.of(twitchBox, youtubeBox, commandBox)) {
+            box.visible = tab == 4 && giveawayPage == 0;
+            if (!box.visible && getFocused() == box) setFocused(null);
+        }
+
         int cx = x + 76, cw = w - 82;
+        if (tab == 4) {
+            giveaway(g, cx, y, cw, delta);
+            return;
+        }
         if (tab == 1) {
             String[] pages = {"Payments", "Stats", "Pop-ups", "Sound"};
             int third = (cw - 12) / 4;
@@ -356,24 +470,34 @@ final class MenuScreen extends Screen {
             return;
         }
         if (tab == 3) {
-            g.drawString(font, "Menu Size: " + Settings.menuScale + "%", cx, y + 74, Ui.TEXT);
+            String[] pages = {"Layout", "Nature"};
+            int pw = (cw - 4) / 2;
+            for (int i = 0; i < 2; i++) {
+                int page = i;
+                button(g, cx + i * (pw + 4), y + 6, pw, pages[i], design == i, () -> design = page);
+            }
+            if (design == 1) {
+                nature(g, cx, y + 26, cw);
+                return;
+            }
+            g.drawString(font, "Menu Size: " + Settings.menuScale + "%", cx, y + 74 + 20, Ui.TEXT);
             int[] menuSizes = {50, 60, 70, 80, 90, 100, 110, 120};
             int mw = (cw - 28) / menuSizes.length;
             for (int i = 0; i < menuSizes.length; i++) {
                 int size = menuSizes[i];
-                button(g, cx + i * (mw + 4), y + 90, mw, size + "%", Settings.menuScale == size, () -> {
+                button(g, cx + i * (mw + 4), y + 90 + 20, mw, size + "%", Settings.menuScale == size, () -> {
                     Settings.menuScale = size;
                     Settings.save();
                 });
             }
-            button(g, cx, y + 48, cw, "Move Hud", false,
+            button(g, cx, y + 48 + 20, cw, "Move Hud", false,
                     () -> Minecraft.getInstance().setScreen(new HudScreen(this)));
-            g.drawString(font, "Hud Size: " + Settings.scale + "%", cx, y + 12, Ui.TEXT);
+            g.drawString(font, "Hud Size: " + Settings.scale + "%", cx, y + 12 + 20, Ui.TEXT);
             int[] sizes = {50, 60, 70, 80, 90, 100};
             int bw = (cw - 20) / sizes.length;
             for (int i = 0; i < sizes.length; i++) {
                 int size = sizes[i];
-                button(g, cx + i * (bw + 4), y + 28, bw, size + "%", Settings.scale == size, () -> {
+                button(g, cx + i * (bw + 4), y + 28 + 20, bw, size + "%", Settings.scale == size, () -> {
                     Settings.scale = size;
                     Settings.save();
                 });

@@ -12,6 +12,9 @@ final class Settings {
     static int soundChoice = 0, soundMin = 0, volume = 80;
     static int menuScale = 100; // percent
     static int popupMin = 0, popupStyle = 4, popupAnim = 0, popupSecs = 1;
+    static int sky = -1, weather = -1; // -1: leave the game as it is
+    static String twitch = "", youtube = "", command = "!join";
+    static int giveawayTime = 3, giveawayStyle = 0, giveawayCorner = 1;
     static float posX = 1F, posY = 0F; // 0 to 1 across the screen; top right
     static int streak = 0, scale = 100; // scale: HUD size in percent
 
@@ -40,6 +43,14 @@ final class Settings {
             popupStyle = Math.floorMod(Integer.parseInt(p.getProperty("popupStyle", "4")), 9);
             popupAnim = Math.floorMod(Integer.parseInt(p.getProperty("popupAnim", "0")), 3);
             popupSecs = Math.floorMod(Integer.parseInt(p.getProperty("popupSecs", "1")), 4);
+            sky = Math.clamp(Integer.parseInt(p.getProperty("sky", "-1")), -1, 7);
+            weather = Math.clamp(Integer.parseInt(p.getProperty("weather", "-1")), -1, 7);
+            twitch = p.getProperty("twitch", "");
+            youtube = p.getProperty("youtube", "");
+            command = p.getProperty("command", "!join");
+            giveawayTime = Math.floorMod(Integer.parseInt(p.getProperty("giveawayTime", "3")), 7);
+            giveawayStyle = Math.floorMod(Integer.parseInt(p.getProperty("giveawayStyle", "0")), 4);
+            giveawayCorner = Math.floorMod(Integer.parseInt(p.getProperty("giveawayCorner", "1")), 5);
         } catch (IOException | NumberFormatException ignored) {
             // first run: keep the defaults
         }
@@ -65,6 +76,14 @@ final class Settings {
             p.setProperty("soundMin", String.valueOf(soundMin));
             p.setProperty("volume", String.valueOf(volume));
             p.setProperty("menuScale", String.valueOf(menuScale));
+            p.setProperty("sky", String.valueOf(sky));
+            p.setProperty("weather", String.valueOf(weather));
+            p.setProperty("twitch", twitch);
+            p.setProperty("youtube", youtube);
+            p.setProperty("command", command);
+            p.setProperty("giveawayTime", String.valueOf(giveawayTime));
+            p.setProperty("giveawayStyle", String.valueOf(giveawayStyle));
+            p.setProperty("giveawayCorner", String.valueOf(giveawayCorner));
             p.store(out, "Donut Profit");
         } catch (IOException e) {
             e.printStackTrace();
