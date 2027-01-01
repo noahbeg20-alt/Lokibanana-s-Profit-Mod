@@ -74,10 +74,21 @@ final class Giveaway {
     static void drawOnScreen(GuiGraphics g) {
         boolean showWinner = winner != null && System.currentTimeMillis() < winnerUntil;
         if (!running && !showWinner) return;
+        if (Minecraft.getInstance().screen instanceof HudScreen) return; // the editor draws its own
+        int[] b = box(g.guiWidth(), g.guiHeight());
+        draw(g, b[0], b[1]);
+    }
+
+    /** Left, top, width and height of the giveaway box: where it was dragged, or its corner. */
+    static int[] box(int screenWidth, int screenHeight) {
         int w = 150, h = 50, c = Settings.giveawayCorner;
-        int x = c == 0 || c == 3 ? 4 : c == 1 ? (g.guiWidth() - w) / 2 : g.guiWidth() - w - 4;
-        int y = c <= 2 ? 4 : g.guiHeight() - h - 44;
-        draw(g, x, y);
+        if (Settings.boxX >= 0) {
+            return new int[]{Math.round(Settings.boxX * (screenWidth - w)),
+                    Math.round(Settings.boxY * (screenHeight - h)), w, h};
+        }
+        int x = c == 0 || c == 3 ? 4 : c == 1 ? (screenWidth - w) / 2 : screenWidth - w - 4;
+        int y = c <= 2 ? 4 : screenHeight - h - 44;
+        return new int[]{x, y, w, h};
     }
 
     static void draw(GuiGraphics g, int x, int y) {

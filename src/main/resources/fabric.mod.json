@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "donutprofit",
-  "version": "1.0.34",
+  "version": "1.0.44",
   "name": "Donut Profit",
   "description": "Session profit and all-time balance graph for DonutSMP.",
   "environment": "client",

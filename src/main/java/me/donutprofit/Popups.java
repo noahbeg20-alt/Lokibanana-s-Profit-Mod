@@ -43,6 +43,7 @@ final class Popups {
     }
 
     static void drawOnScreen(GuiGraphics g) {
+        if (Minecraft.getInstance().screen instanceof HudScreen) return; // the editor draws a sample
         Popup p = queue.peekFirst();
         if (p == null) {
             started = 0;
@@ -63,11 +64,29 @@ final class Popups {
             cx = g.guiWidth() - 80;
             y = 58;
         }
+        if (Settings.popX >= 0) { // dragged somewhere in Edit HUD
+            int[] b = box(g.guiWidth(), g.guiHeight());
+            cx = b[0] + b[2] / 2;
+            y = b[1];
+        }
         float grow = 1F;
         if (Settings.popupAnim == 0) y -= Math.round((1 - in) * 70);
         else if (Settings.popupAnim == 1) cx += Math.round((1 - in) * (g.guiWidth() - cx + 90));
         else grow = Math.max(0.05F, in);
         draw(g, p.name, p.amount, cx, y, grow, g.guiWidth());
+    }
+
+    /** Left, top, width and height of the pop-up's place on screen. */
+    static int[] box(int screenWidth, int screenHeight) {
+        int style = Settings.popupStyle;
+        int w = style == 0 ? screenWidth : 150, h = style == 0 ? 24 : style == 2 || style == 5 ? 45 : 30;
+        if (Settings.popX >= 0) {
+            return new int[]{Math.round(Settings.popX * (screenWidth - w)),
+                    Math.round(Settings.popY * (screenHeight - h)), w, h};
+        }
+        int cx = style == 8 ? screenWidth - 80 : screenWidth / 2;
+        int y = style == 3 ? screenHeight / 2 - 50 : style == 8 ? 58 : 24;
+        return new int[]{cx - w / 2, y, w, h};
     }
 
     /** One pop-up centred on cx; bannerWidth is how wide the Banner style is. */

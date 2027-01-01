@@ -71,7 +71,7 @@ final class Scene3D {
     }
 
     private record Item(double depth, Runnable draw) {}
-    private record Label(String text, double[] at, int color) {}
+    private record Label(String text, double[] at, int color, boolean warn) {}
 
     private final GuiGraphics g;
     private final double screenX, screenY;
@@ -182,7 +182,12 @@ final class Scene3D {
     }
 
     void label(String text, double x, double y, double z, int color) {
-        labels.add(new Label(text, project(x, y, z), color));
+        labels.add(new Label(text, project(x, y, z), color, false));
+    }
+
+    /** A name with a yellow warning sign beside it, for someone who is injured. */
+    void warning(String text, double x, double y, double z, int color) {
+        labels.add(new Label(text, project(x, y, z), color, true));
     }
 
     /** Draws everything that is waiting, far things first, then the names on top. */
@@ -199,6 +204,16 @@ final class Scene3D {
             g.pose().translate((float) l.at[0], (float) l.at[1] - 5);
             g.pose().scale(0.5F, 0.5F);
             g.drawCenteredString(font, l.text, 0, 0, l.color);
+            if (l.warn) {
+                int mid = -font.width(l.text) / 2 - 11;
+                for (int row = 0; row < 14; row++) { // dark rim, then the yellow triangle
+                    int half = row * 2 / 3 + 1;
+                    g.fill(mid - half - 1, row - 3, mid + half + 1, row - 2, 0xFF1A1400);
+                    if (row > 1 && row < 13) g.fill(mid - half + 1, row - 3, mid + half - 1, row - 2, 0xFFFFD400);
+                }
+                g.fill(mid - 1, 1, mid + 1, 6, 0xFF1A1400);
+                g.fill(mid - 1, 7, mid + 1, 9, 0xFF1A1400);
+            }
             g.pose().popMatrix();
         }
         labels.clear();
@@ -209,6 +224,11 @@ final class Scene3D {
      * facing +z. walk swings the arms and legs; raise lifts both arms.
      */
     void player(String name, Pose p, double walk, double raise) {
+        player(name, p, walk, raise, 0);
+    }
+
+    /** lost: which arm has been cut off, -1 or 1, or 0 for neither. */
+    void player(String name, Pose p, double walk, double raise, int lost) {
         PlayerSkin skin = Popups.skinOf(Minecraft.getInstance(), name);
         Identifier t = skin.body().texturePath();
         int arm = skin.model() == PlayerModelType.SLIM ? 3 : 4;
@@ -223,10 +243,24 @@ final class Scene3D {
             List<Item> parts = new ArrayList<>();
             limb(parts, p, t, -2, 12, walk, -4, 0, 2, 0, 16, 0, 32, 4, fine, Math.max(0, walk) * 1.1);   // right leg
             limb(parts, p, t, 2, 12, -walk, 0, 4, 2, 16, 48, 0, 48, 4, fine, Math.max(0, -walk) * 1.1);  // left leg
-            limb(parts, p, t, -4, 22, -walk - raise, -4 - arm, -4, 2, 40, 16, 40, 32, arm, fine,
-                    raise == 0 ? -Math.abs(walk) * 0.7 - 0.08 : -0.25);
-            limb(parts, p, t, 4, 22, walk - raise, 4, 4 + arm, 2, 32, 48, 48, 48, arm, fine,
-                    raise == 0 ? -Math.abs(walk) * 0.7 - 0.08 : -0.25);
+            if (lost == -1) { // a short, bleeding stump
+                parts.add(new Item(depth(p, -6, 21, 0), () -> {
+                    skinBox(p, -4 - arm, 20, -2, -4, 24, 2, t, 40, 16, arm, 4, 4, 0);
+                    blockNow(p, -4 - arm - 0.3, 18.6, -2.3, -4 + 0.3, 20.2, 2.3, 0xFF9A0000);
+                }));
+            } else {
+                limb(parts, p, t, -4, 22, -walk - raise, -4 - arm, -4, 2, 40, 16, 40, 32, arm, fine,
+                        raise == 0 ? -Math.abs(walk) * 0.7 - 0.08 : -0.25);
+            }
+            if (lost == 1) { // a short, bleeding stump
+                parts.add(new Item(depth(p, 6, 21, 0), () -> {
+                    skinBox(p, 4, 20, -2, 4 + arm, 24, 2, t, 32, 48, arm, 4, 4, 0);
+                    blockNow(p, 4 - 0.3, 18.6, -2.3, 4 + arm + 0.3, 20.2, 2.3, 0xFF9A0000);
+                }));
+            } else {
+                limb(parts, p, t, 4, 22, walk - raise, 4, 4 + arm, 2, 32, 48, 48, 48, arm, fine,
+                        raise == 0 ? -Math.abs(walk) * 0.7 - 0.08 : -0.25);
+            }
             parts.add(new Item(depth(p, 0, 18, 0), () -> {
                 skinBox(p, -4, 12, -2, 4, 24, 2, t, 16, 16, 8, 4, 12, 0);
                 if (fine) skinBox(p, -4.25, 11.75, -2.25, 4.25, 24.25, 2.25, t, 16, 32, 8, 4, 12, 0); // jacket

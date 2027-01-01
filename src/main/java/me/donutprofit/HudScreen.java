@@ -10,7 +10,7 @@ import net.minecraft.network.chat.Component;
 /** Drag any HUD anywhere. The places are saved when you let go. */
 final class HudScreen extends Screen {
     private final Screen back;
-    private int dragging = -1; // 0 to 3 are the small HUDs, 4 is the money card
+    private int dragging = -1; // 0 to 3 small HUDs, 4 money card, 5 giveaway box, 6 pay pop-up, 7 lyrics, 8 pinned auction
     private double grabX, grabY;
 
     HudScreen(Screen back) {
@@ -40,6 +40,11 @@ final class HudScreen extends Screen {
         g.drawCenteredString(font, "Drag Your HUDs Where You Want Them", width / 2, height / 2 - 10, Ui.TEXT);
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
+        int[] pop = Popups.box(width, height), box = Giveaway.box(width, height);
+        Popups.draw(g, "Lokibanana", 100e6, pop[0] + pop[2] / 2, pop[1], 1F, width);
+        Giveaway.draw(g, box[0], box[1]);
+        if (Settings.music && Settings.lyricsHud) Lyrics.hud(g, true);
+        Auctions.hud(g, true);
         if (Settings.hud) DonutProfit.drawCard(g, mc);
         for (int i = 0; i < 4; i++) Overlay.hud(g, i);
     }
@@ -47,7 +52,7 @@ final class HudScreen extends Screen {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
         if (event.button() == 0) {
-            for (int i = 4; i >= 0; i--) {
+            for (int i = 8; i >= 0; i--) {
                 int[] b = box(i);
                 if (b != null && event.x() >= b[0] && event.x() < b[0] + b[2]
                         && event.y() >= b[1] && event.y() < b[1] + b[3]) {
@@ -63,6 +68,10 @@ final class HudScreen extends Screen {
 
     private int[] box(int which) {
         if (which < 4) return Overlay.box(which, width, height);
+        if (which == 5) return Giveaway.box(width, height);
+        if (which == 6) return Popups.box(width, height);
+        if (which == 7) return Settings.music && Settings.lyricsHud ? Lyrics.box(width, height) : null;
+        if (which == 8) return Settings.pinned.isEmpty() ? null : Auctions.box(width, height);
         if (!Settings.hud) return null;
         int w = DonutProfit.cardWidth(Minecraft.getInstance()), h = DonutProfit.cardHeight();
         return new int[]{DonutProfit.cardLeft(width, w), DonutProfit.cardTop(height, h), w, h};
@@ -78,6 +87,18 @@ final class HudScreen extends Screen {
         if (dragging == 4) {
             Settings.posX = x;
             Settings.posY = y;
+        } else if (dragging == 5) {
+            Settings.boxX = x;
+            Settings.boxY = y;
+        } else if (dragging == 8) {
+            Settings.pinX = x;
+            Settings.pinY = y;
+        } else if (dragging == 7) {
+            Settings.lyricX = x;
+            Settings.lyricY = y;
+        } else if (dragging == 6) {
+            Settings.popX = x;
+            Settings.popY = y;
         } else {
             Settings.smallX[dragging] = x;
             Settings.smallY[dragging] = y;

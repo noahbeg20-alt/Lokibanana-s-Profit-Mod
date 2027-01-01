@@ -87,7 +87,7 @@ final class Overlay {
             int ms = Integer.parseInt(number);
             color = ms < 80 ? 0xFF55FF55 : ms < 150 ? 0xFFFFE055 : 0xFFFF5555;
         }
-        g.fill(b[0], b[1], b[0] + b[2], b[1] + b[3], 0x60000000);
+        Ui.round(g, b[0], b[1], b[2], b[3], 0x60000000);
         g.pose().pushMatrix();
         g.pose().translate(b[0], b[1]);
         g.pose().scale(size(which), size(which));

@@ -29,6 +29,29 @@ public class DonutProfit implements ClientModInitializer {
     static History history;
     private static Payments payments;
     static Double current;
+    private static List<History.Point> line = List.of();
+    private static int lineEvents = -1;
+
+    /**
+     * What the graph shows: the balance straight after each payment, so it only moves when you pay or get
+     * paid. With no payments yet it is flat.
+     */
+    static List<History.Point> graphPoints(Minecraft mc) {
+        History h = history(mc);
+        if (h.points.isEmpty()) return h.points;
+        List<Payments.Event> events = payments(mc).events;
+        if (events.size() == lineEvents) return line;
+        List<History.Point> out = new java.util.ArrayList<>();
+        int at = 0;
+        for (Payments.Event e : events) {
+            while (at < h.points.size() && h.points.get(at).time() < e.time()) at++;
+            if (at < h.points.size() && h.points.get(at).time() - e.time() < 2000) out.add(h.points.get(at));
+        }
+        if (out.isEmpty()) out.add(h.points.get(h.points.size() - 1));
+        lineEvents = events.size();
+        line = out;
+        return out;
+    }
     static long sessionTime = System.currentTimeMillis();
 
     static void resetSession() {
@@ -56,7 +79,17 @@ public class DonutProfit implements ClientModInitializer {
                 "key.donutprofit.graph", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K,
                 category));
 
+        KeyMapping skip = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+                "key.donutprofit.song_next", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT, category));
+        KeyMapping back = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+                "key.donutprofit.song_previous", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT, category));
+        KeyMapping pause = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+                "key.donutprofit.song_pause", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UP, category));
+
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            while (skip.consumeClick()) Music.send("next");
+            while (back.consumeClick()) Music.send("prev");
+            while (pause.consumeClick()) Music.send("toggle");
             while (key.consumeClick()) openGraph = true;
             while (plus.consumeClick()) {
                 Settings.streak++;
@@ -74,6 +107,9 @@ public class DonutProfit implements ClientModInitializer {
             Nature.tick(mc);
             EndSky.load();
             Giveaway.tick();
+            Music.tick();
+            Lyrics.update();
+            Auctions.tick();
         });
 
         ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
@@ -90,6 +126,8 @@ public class DonutProfit implements ClientModInitializer {
                     if (!Minecraft.getInstance().options.hideGui) {
                         Popups.drawOnScreen(graphics);
                         Giveaway.drawOnScreen(graphics);
+                        if (!(Minecraft.getInstance().screen instanceof HudScreen)) Auctions.hud(graphics, false);
+                        if (!(Minecraft.getInstance().screen instanceof HudScreen)) Lyrics.hud(graphics, false);
                     }
                 });
 
@@ -182,7 +220,7 @@ public class DonutProfit implements ClientModInitializer {
         String profit = Ui.signed(sessionProfit());
         int widest = Math.max(mc.font.width("PROFIT THIS SESSION"),
                 Math.max(mc.font.width(profit) * 2, mc.font.width("Profit: " + profit)));
-        return Math.max(124, widest + 20);
+        return Math.max(156, widest + 20);
     }
 
     static int cardWidth(Minecraft mc) {
@@ -216,37 +254,50 @@ public class DonutProfit implements ClientModInitializer {
         int top = cardTop(g.guiHeight(), cardHeight());
 
         long time = System.currentTimeMillis();
-        boolean streakSide = (time / 2000) % 2 == 0;
+        boolean won = StreakCard.justWon();
+        boolean streakSide = won || (time / 2000) % 2 == 0;
         long part = time % 2000;
         // squash to nothing just before the change, then grow back after it
-        float flip = Math.max(0.02F, Math.min(1F, Math.min(part, 2000 - part) / 150F));
+        float flip = won ? 1F : Math.max(0.02F, Math.min(1F, Math.min(part, 2000 - part) / 150F));
 
         g.pose().pushMatrix();
         g.pose().translate(left + shownW / 2F, top);
         g.pose().scale(scale * flip, scale);
         g.pose().translate(-w / 2F, 0F);
 
+        // a soft light behind the card that breathes: green while you're up, red while you're down
+        int light = streakSide ? StreakCard.color() : (sessionProfit() < 0 ? Ui.RED : Ui.GREEN) & 0xFFFFFF;
+        double breathe = 0.8 + 0.2 * Math.sin(time / 450.0);
+        for (int i = 1; i <= 10; i++) {
+            double fade = (11 - i) / 10.0;
+            int alpha = (int) (150 * fade * fade * breathe);
+            Ui.outline(g, -i, -i, w + i * 2, h + i * 2, 6 + i, alpha << 24 | light);
+        }
         Ui.round(g, 0, 0, w, h, 0xB0101214);
-        Ui.outline(g, 0, 0, w, h, 0x90FFFFFF);
-        for (int i = 0; i < 15; i++) { // falling lines
+        Ui.outline(g, 0, 0, w, h, 0xC0000000 | light);
+        for (int i = 0; i < (streakSide && StreakCard.plain() ? 0 : 15); i++) { // falling lines
             int rx = 3 + (i * 47 + 5) % (w - 6);
             int ry = (int) ((time / (5 + i % 4 * 2) + i * 29L) % (h + 8)) - 6;
             int from = Math.max(2, ry), to = Math.min(h - 2, ry + 5);
             if (to > from) g.fill(rx, from, rx + 1, to, 0x60FFFFFF);
         }
-        double profit = sessionProfit();
-        int profitColor = profit < 0 ? Ui.RED : Ui.GREEN;
-        String streak = String.valueOf(Settings.streak);
-        g.drawString(mc.font, streakSide ? "WIN STREAK" : "PROFIT THIS SESSION", 10, 7, 0xFFDDDDDD);
-        g.pose().pushMatrix();
-        g.pose().translate(10, 20);
-        g.pose().scale(2F, 2F);
-        g.drawString(mc.font, streakSide ? streak : Ui.signed(profit), 0, 0, streakSide ? Ui.TEXT : profitColor);
-        g.pose().popMatrix();
-        String label = streakSide ? "Profit: " : "Win streak: ";
-        g.drawString(mc.font, label, 10, 40, Ui.DIM);
-        g.drawString(mc.font, streakSide ? Ui.signed(profit) : streak, 10 + mc.font.width(label), 40,
-                streakSide ? profitColor : 0xFFFFD23F);
+        if (streakSide) {
+            StreakCard.draw(g, mc, w, sessionProfit());
+        } else {
+            double profit = sessionProfit();
+            int profitColor = profit < 0 ? Ui.RED : Ui.GREEN;
+            String streak = String.valueOf(Settings.streak);
+            g.drawString(mc.font, "PROFIT THIS SESSION", 10, 7, 0xFFDDDDDD);
+            g.pose().pushMatrix();
+            g.pose().translate(10, 20);
+            g.pose().scale(2F, 2F);
+            g.drawString(mc.font, Ui.signed(profit), 0, 0, profitColor);
+            g.pose().popMatrix();
+            String label = "Win streak: ";
+            g.drawString(mc.font, label, 10, 40, Ui.DIM);
+            g.drawString(mc.font, streak, 10 + mc.font.width(label), 40,
+                    streakSide ? profitColor : 0xFFFFD23F);
+        }
         g.pose().popMatrix();
     }
 }
