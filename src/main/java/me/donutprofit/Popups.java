@@ -22,8 +22,6 @@ import java.util.function.Supplier;
 final class Popups {
     static final String[] STYLES = {"Banner", "Minimal", "Big", "Center", "Face", "3D Skin", "Rainbow", "Bank Note", "Toast"};
     static final String[] ANIMS = {"Drop", "Slide", "Pop"};
-    static final int[] SECONDS = {2, 3, 5, 8};
-    static final double[] MINIMUMS = {0, 100e3, 1e6, 5e6, 10e6, 100e6};
 
     private record Popup(String name, double amount) {}
 
@@ -33,10 +31,15 @@ final class Popups {
     private static final Map<String, Supplier<PlayerSkinRenderCache.RenderInfo>> skins = new HashMap<>();
 
     static void show(String name, double amount) {
-        if (Settings.popups && amount >= MINIMUMS[Settings.popupMin] && queue.size() < 10) {
+        if (Settings.popups && amount >= Settings.popupFrom && queue.size() < 10) {
             queue.addLast(new Popup(name, amount));
             skinOf(Minecraft.getInstance(), name);
         }
+    }
+
+    static void clear() {
+        queue.clear();
+        started = 0;
     }
 
     static void drawOnScreen(GuiGraphics g) {
@@ -47,7 +50,7 @@ final class Popups {
         }
         long now = System.currentTimeMillis();
         if (started == 0) started = now;
-        if (now - started > SECONDS[Settings.popupSecs] * 1000L) {
+        if (now - started > Settings.popupSeconds * 1000L) {
             queue.removeFirst();
             started = 0;
             return;
@@ -130,7 +133,7 @@ final class Popups {
      * The payer's real skin. Uses the tab list if they are in it, otherwise asks
      * Mojang by name; a default skin shows while that loads or if there is none.
      */
-    private static PlayerSkin skinOf(Minecraft mc, String name) {
+    static PlayerSkin skinOf(Minecraft mc, String name) {
         PlayerInfo info = mc.getConnection() == null ? null : mc.getConnection().getPlayerInfo(name);
         if (info != null) return info.getSkin();
         return skins.computeIfAbsent(name,
