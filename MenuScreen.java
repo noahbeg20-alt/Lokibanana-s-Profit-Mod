@@ -26,6 +26,7 @@ final class MenuScreen extends Screen {
             DateTimeFormatter.ofPattern("d MMM HH:mm").withZone(ZoneId.systemDefault());
     private final History history;
     private final List<Hit> hits = new ArrayList<>();
+    private double cursor = 1; // where the graph line was last put, 0 to 1
     private int tab, scroll; // tab: 0 Home, 1 Money, 2 Settings, 3 Style
     private PlayerModel wide, slim;
     private EditBox search;
@@ -33,7 +34,7 @@ final class MenuScreen extends Screen {
     private int sub; // Money pages: 0 Payments, 1 Stats, 2 Pop-ups, 3 Sound
     private int design = 2; // which page under Style
     private int giveawayPage; // 0 Setup, 1 Box, 2 Games
-    private EditBox twitchBox, youtubeBox, commandBox;
+    private EditBox twitchBox, youtubeBox, commandBox, auctionBox;
     private final int[] mouse = new int[2];
 
     MenuScreen(History history) {
@@ -62,6 +63,7 @@ final class MenuScreen extends Screen {
         twitchBox = field(Settings.twitch, "Twitch name", 25, t -> Settings.twitch = t);
         youtubeBox = field(Settings.youtube, "YouTube @name", 100, t -> Settings.youtube = t);
         commandBox = field(Settings.command, "!join", 20, t -> Settings.command = t.replace(" ", ""));
+        auctionBox = field(Auctions.query, "Search an item...", 40, t -> Auctions.query = t);
     }
 
     private EditBox field(String value, String hint, int max, java.util.function.Consumer<String> change) {
@@ -74,6 +76,19 @@ final class MenuScreen extends Screen {
         box.visible = false;
         addWidget(box);
         return box;
+    }
+
+    void showQuery(String text) {
+        auctionBox.setValue(text);
+    }
+
+    @Override
+    public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        if (tab == 5 && getFocused() == auctionBox && (event.key() == 257 || event.key() == 335)) { // Enter
+            Auctions.search();
+            return true;
+        }
+        return super.keyPressed(event);
     }
 
     private void place(GuiGraphics g, EditBox box, int x, int y, int w, float delta) {
@@ -250,8 +265,9 @@ final class MenuScreen extends Screen {
                     Settings.save();
                 });
             }
-            button(g, x, y + 44, w, "Position: " + Giveaway.CORNERS[Settings.giveawayCorner], false, () -> {
+            button(g, x, y + 44, w, "Position: " + (Settings.boxX >= 0 ? "Custom (Edit HUD)" : Giveaway.CORNERS[Settings.giveawayCorner]), false, () -> {
                 Settings.giveawayCorner = (Settings.giveawayCorner + 1) % Giveaway.CORNERS.length;
+                Settings.boxX = Settings.boxY = -1F; // back to the corners
                 Settings.save();
             });
             Giveaway.draw(g, x + (w - 150) / 2, y + 70); // live preview
@@ -499,6 +515,7 @@ final class MenuScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (tab == 1 && sub == 0) scroll -= (int) Math.signum(scrollY);
+        if (tab == 5) Auctions.scroll(-(int) Math.signum(scrollY));
         return true;
     }
 
@@ -548,6 +565,8 @@ final class MenuScreen extends Screen {
         button(g, x + 6, y + h - 20, 52, "Close", false, this::onClose);
 
         button(g, x + 6, y + 72, 52, "Giveaway", tab == 4, () -> tab = 4);
+        button(g, x + 6, y + 88, 52, "Auctions", tab == 5, () -> tab = 5);
+        button(g, x + 6, y + 104, 52, "Music", tab == 6, () -> tab = 6);
         button(g, x + 6, y + h - 36, 52, "Settings", tab == 2, () -> tab = 2); // always at the bottom
         for (EditBox box : List.of(twitchBox, youtubeBox, commandBox)) {
             box.visible = tab == 4 && giveawayPage == 0;
@@ -555,6 +574,24 @@ final class MenuScreen extends Screen {
         }
 
         int cx = x + 76, cw = w - 82;
+        auctionBox.visible = tab == 5;
+        if (!auctionBox.visible && getFocused() == auctionBox) setFocused(null);
+        if (tab == 5) {
+            place(g, auctionBox, cx, y + 6, cw - 124, delta);
+            button(g, cx + cw - 120, y + 6, 58, "Search", false, Auctions::search);
+            button(g, cx + cw - 58, y + 6, 58, "Held Item", false, () -> {
+                var player = Minecraft.getInstance().player;
+                if (player == null || player.getMainHandItem().isEmpty()) return;
+                auctionBox.setValue(player.getMainHandItem().getHoverName().getString());
+                Auctions.search();
+            });
+            Auctions.draw(this, g, font, cx, y + 24, cw, y + h - 4, mouseX, mouseY);
+            return;
+        }
+        if (tab == 6) {
+            Lyrics.page(this, g, font, cx, y + 6, cw, y + h - 4);
+            return;
+        }
         if (tab == 4) {
             giveaway(g, cx, y, cw, delta);
             return;
@@ -615,9 +652,9 @@ final class MenuScreen extends Screen {
             return;
         }
 
-        List<History.Point> p = history.points;
+        List<History.Point> p = DonutProfit.graphPoints(Minecraft.getInstance());
         Double now = DonutProfit.current != null ? DonutProfit.current
-                : p.isEmpty() ? null : p.get(p.size() - 1).money();
+                : history.points.isEmpty() ? null : history.points.get(history.points.size() - 1).money();
         double session = DonutProfit.sessionProfit();
         long ms = System.currentTimeMillis() - DonutProfit.sessionTime;
         String perHour = ms < 60_000 ? "-" : Ui.signed(session * 3_600_000 / ms);
@@ -629,17 +666,18 @@ final class MenuScreen extends Screen {
         cx += 88;
         cw -= 88;
         int half = (cw - 4) / 2;
-        Ui.card(g, font, cx, y + 6, half, "This Session", Ui.signed(session), session < 0 ? Ui.RED : Ui.GREEN);
-        Ui.card(g, font, cx + half + 4, y + 6, half, "Balance", now == null ? "-" : Money.format(now), Ui.TEXT);
+        Ui.card(g, font, cx, y + 6, half, "THIS SESSION", Ui.signed(session), session < 0 ? Ui.RED : Ui.GREEN);
+        Ui.card(g, font, cx + half + 4, y + 6, half, "BALANCE", now == null ? "-" : Money.format(now), Ui.TEXT);
+        if (!p.isEmpty()) Ui.graph(g, p, cx + half + 4 + half - 50, y + 10, 44, 20); // little trend line
         double today = DonutProfit.payments(Minecraft.getInstance())
                 .since(LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() - 1);
-        Ui.card(g, font, cx, y + 38, half, "Today", Ui.signed(today), today < 0 ? Ui.RED : Ui.GREEN);
-        Ui.card(g, font, cx + half + 4, y + 38, half, "Per Hour", perHour,
+        Ui.card(g, font, cx, y + 38, half, "TODAY", Ui.signed(today), today < 0 ? Ui.RED : Ui.GREEN);
+        Ui.card(g, font, cx + half + 4, y + 38, half, "PER HOUR", perHour,
                 perHour.startsWith("-$") ? Ui.RED : Ui.GREEN);
 
         int top = y + 70, bottom = y + h - 6;
         Ui.round(g, cx, top, cw, bottom - top, Ui.CARD);
-        g.drawString(font, "All-Time Money", cx + 6, top + 5, Ui.TEXT);
+        g.drawString(font, "ALL-TIME MONEY", cx + 6, top + 5, Ui.TEXT);
         if (p.isEmpty()) {
             g.drawString(font, "No Data Yet. Join DonutSMP.", cx + 6, top + 20, Ui.DIM);
             return;
@@ -649,31 +687,30 @@ final class MenuScreen extends Screen {
             min = Math.min(min, q.money());
             max = Math.max(max, q.money());
         }
-        String range = Money.format(min) + " to " + Money.format(max);
-        g.drawString(font, range, cx + cw - 6 - font.width(range), top + 5, Ui.DIM);
-        int gx = cx + 6, gy = top + 18, gw = cw - 12, gh = bottom - gy - 14;
+        String latest = Money.format(p.get(p.size() - 1).money());
+        g.drawString(font, latest, cx + cw - 6 - font.width(latest), top + 5, Ui.GREEN);
+        // amounts down the left side, the line to the right of them
+        int axis = Math.max(font.width(Money.format(max)), font.width(Money.format(min))) + 4;
+        int gx = cx + 6 + axis, gy = top + 18, gw = cw - 12 - axis, gh = bottom - gy - 14;
+        for (int i = 0; i < 3; i++) g.fill(gx, gy + i * (gh - 1) / 2, gx + gw, gy + i * (gh - 1) / 2 + 1, 0x20FFFFFF);
+        g.drawString(font, Money.format(max), cx + 6, gy + 1, Ui.DIM);
+        if (max > min) g.drawString(font, Money.format(min), cx + 6, gy + gh - 10, Ui.DIM);
         Ui.graph(g, p, gx, gy, gw, gh);
 
-        String footer = "Since " + DATE.format(Instant.ofEpochMilli(p.get(0).time()));
-        if (mouseX >= gx && mouseX < gx + gw && mouseY >= gy && mouseY < gy + gh) {
-            int i = (int) Math.round((mouseX - gx) * (p.size() - 1.0) / Math.max(1, gw - 1));
-            i = Math.max(0, Math.min(p.size() - 1, i));
-            double value = p.get(i).money();
-            long time = p.get(i).time();
-            int dotX = Ui.graphX(p.size(), i, gx, gw), dotY = Ui.graphY(p, value, gy, gh);
-            g.fill(dotX, gy, dotX + 1, gy + gh, Ui.PURPLE_HOVER);
-            Ui.round(g, dotX - 2, dotY - 2, 5, 5, Ui.PURPLE);
-            label(g, Money.format(value), DATE.format(Instant.ofEpochMilli(time)), dotX, dotY, gx, gy, gw, gh);
-            footer = Money.format(value)
-                    + " On " + DATE.format(Instant.ofEpochMilli(time));
+        // the line goes wherever the mouse is put, and stays there
+        if (mouseX >= gx - 3 && mouseX < gx + gw + 3 && mouseY >= gy && mouseY < gy + gh) {
+            cursor = Math.max(0, Math.min(1, (mouseX - gx) / (double) Math.max(1, gw - 1)));
         }
-        if (!(mouseX >= gx && mouseX < gx + gw && mouseY >= gy && mouseY < gy + gh)) {
-            double latest = p.get(p.size() - 1).money();
-            int endY = Ui.graphY(p, latest, gy, gh);
-            label(g, Money.format(latest), DATE.format(Instant.ofEpochMilli(p.get(p.size() - 1).time())),
-                    gx + gw - 1, endY, gx, gy, gw, gh);
-        }
-        g.drawString(font, footer, gx, bottom - 11, Ui.DIM);
+        double at = cursor * (p.size() - 1);
+        int a = (int) at, b = Math.min(p.size() - 1, a + 1);
+        double value = Ui.valueAt(p, at);
+        long time = at - a > 0.825 ? p.get(b).time() : p.get(a).time(); // switches halfway up the step
+        int dotX = gx + (int) Math.round(cursor * (gw - 1)), dotY = Ui.graphY(p, value, gy, gh);
+        g.fill(dotX, gy, dotX + 1, gy + gh, Ui.PURPLE_HOVER);
+        Ui.round(g, dotX - 2, dotY - 2, 5, 5, Ui.PURPLE);
+        String date = DATE.format(Instant.ofEpochMilli(time));
+        label(g, "Bal " + Money.format(value), date, dotX, dotY, gx, gy, gw, gh);
+        g.drawString(font, "Since " + DATE.format(Instant.ofEpochMilli(p.get(0).time())), gx, bottom - 11, Ui.DIM);
     }
 
     private static String onOff(boolean b) {

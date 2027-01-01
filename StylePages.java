@@ -25,7 +25,8 @@ final class StylePages {
     private static final int[][] LOOK_PARTS = {{0, -1, 0}, {16, 4, 5}, {2, -1, 2}, {13, 2, 6},
             {22, -1, 5}, {27, 6, 1}, {10, -1, 4}, {15, -1, 3}};
 
-    private static boolean weatherSide; // the Sky page shows skies or weather
+    private static boolean weatherSide;
+    private static boolean endSide; // the Sky page shows skies or weather
 
     static void theme() {
         int rgb = THEME_COLORS[Settings.theme];
@@ -39,6 +40,7 @@ final class StylePages {
             case 1 -> themes(m, g, x, y, w);
             case 2 -> {
                 if (weatherSide) weather(m, g, x, y, w);
+                else if (endSide) endSkies(m, g, x, y, w);
                 else sky(m, g, x, y, w);
             }
             case 4 -> friends(m, g, x, y, w);
@@ -87,21 +89,22 @@ final class StylePages {
     }
 
     private static void sky(MenuScreen m, GuiGraphics g, int x, int y, int w) {
-        int side = 92, grid = w - side - 4, half = (grid - 4) / 2;
-        m.button(g, x, y, half, "Own Sky: " + onOff(Settings.sky >= 0), Settings.sky >= 0, () -> {
+        int side = 92, grid = w - side - 4, third = (grid - 8) / 3;
+        m.button(g, x, y, third, "Own Sky: " + onOff(Settings.sky >= 0), Settings.sky >= 0, () -> {
             Settings.sky = Settings.sky >= 0 ? -1 : 0;
             Settings.save();
         });
-        m.button(g, x + half + 4, y, half / 2 + 8, "Speed " + SPEEDS[Settings.skySpeed], false, () -> {
+        m.button(g, x + third + 4, y, third, "Weather >", Settings.weather >= 0, () -> weatherSide = true);
+        m.button(g, x + (third + 4) * 2, y, third, "End Skies >", Settings.endSky >= 0, () -> endSide = true);
+        int half = (grid - 4) / 2;
+        m.button(g, x, y + 131, half, "Speed " + SPEEDS[Settings.skySpeed], false, () -> {
             Settings.skySpeed = (Settings.skySpeed + 1) % SPEEDS.length;
             Settings.save();
         });
-        int rest = grid - half - half / 2 - 16, each = (rest - 4) / 2;
-        m.button(g, x + grid - rest, y, each, "Random", false, () -> {
+        m.button(g, x + half + 4, y + 131, half, "Random Sky", false, () -> {
             Settings.sky = new Random().nextInt(Nature.SKIES.length);
             Settings.save();
         });
-        m.button(g, x + grid - each, y, each, "Weather", false, () -> weatherSide = true);
         int col = (grid - 9) / 4;
         for (int i = 0; i < Nature.SKIES.length; i++) {
             int choice = i;
@@ -109,16 +112,21 @@ final class StylePages {
                     Nature.top(i), Nature.horizon(i), Settings.sky == i,
                     () -> Settings.sky = Settings.sky == choice ? -1 : choice);
         }
-        g.drawString(font(), "End Sky", x, y + 133, Ui.TEXT);
-        int end = (w - 12) / 4;
+        active(m, g, x + grid + 4, y, side, 140);
+    }
+
+    private static void endSkies(MenuScreen m, GuiGraphics g, int x, int y, int w) {
+        int side = 92, grid = w - side - 4, col = (grid - 4) / 2;
+        m.button(g, x, y, grid, "Back To Skies", false, () -> endSide = false);
         for (int i = 0; i < EndSky.NAMES.length; i++) {
             int choice = i;
-            m.button(g, x + (i % 4) * (end + 4), y + 144 + (i / 4) * 16, end, EndSky.NAMES[i],
+            m.button(g, x + (i % 2) * (col + 4), y + 20 + (i / 2) * 18, col, EndSky.NAMES[i],
                     Settings.endSky == i, () -> {
                         Settings.endSky = Settings.endSky == choice ? -1 : choice;
                         Settings.save();
                     });
         }
+        g.drawString(font(), "Go to the End to see these", x, y + 96, Ui.DIM);
         active(m, g, x + grid + 4, y, side, 140);
     }
 

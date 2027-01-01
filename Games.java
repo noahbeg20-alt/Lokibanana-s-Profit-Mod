@@ -51,38 +51,89 @@ final class Games {
     private static final List<Splat> SPLATS = new ArrayList<>();
     private static final Set<Integer> HIT = new HashSet<>();
 
+    private record Later(long at, String id, float pitch, float volume) {}
+    private static final List<Later> QUEUE = new ArrayList<>();
+    private static long nextBeat, nextAmbient;
+
     private static void sound(String id, float pitch) {
+        sound(id, pitch, 1F);
+    }
+
+    private static void sound(String id, float pitch, float volume) {
         if (!Settings.sound) return;
         Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(
-                SoundEvent.createVariableRangeEvent(Identifier.withDefaultNamespace(id)), pitch));
+                SoundEvent.createVariableRangeEvent(Identifier.withDefaultNamespace(id)), pitch,
+                volume * Settings.volume / 100F));
+    }
+
+    private static void later(int ms, String id, float pitch, float volume) {
+        if (QUEUE.size() < 60) QUEUE.add(new Later(System.currentTimeMillis() + ms, id, pitch, volume));
+    }
+
+    /** Everything you hear when somebody dies, one layer after another. */
+    private static void death(int key) {
+        float low = 0.75F + Math.floorMod(key * 37, 30) / 100F; // no two sound quite the same
+        sound("entity.player.attack.crit", low);
+        sound("entity.player.hurt", low);
+        sound("entity.slime.squish", 0.6F);
+        later(90, "entity.player.big_fall", 0.8F, 1F);
+        later(180, "block.honey_block.break", 0.6F, 1F);
+        later(320, "entity.slime.attack", 0.5F, 0.8F);
+        later(450, "entity.player.death", low, 1F);
+        later(800, "block.bell.use", 0.5F, 0.45F);
+    }
+
+    /** The noise under a game: a heartbeat that races towards the end, and things going on around. */
+    private static void soundscape(double p) {
+        long now = System.currentTimeMillis();
+        if (now >= nextBeat) {
+            nextBeat = now + (long) (950 - 600 * p);
+            sound("entity.warden.heartbeat", (float) (0.9 + p * 0.4), 1F);
+        }
+        if (now >= nextAmbient) {
+            nextAmbient = now + 350 + RANDOM.nextInt(550);
+            String[] noises = switch (game) {
+                case 10 -> new String[]{"entity.tnt.primed", "entity.generic.explode"};
+                case 11 -> new String[]{"entity.blaze.shoot", "entity.generic.explode", "block.fire.ambient"};
+                case 13 -> new String[]{"entity.lightning_bolt.thunder", "weather.rain.above"};
+                case 16 -> new String[]{"entity.generic.splash", "entity.elder_guardian.ambient"};
+                case 17 -> new String[]{"block.beacon.ambient", "entity.enderman.scream", "block.portal.ambient"};
+                case 18 -> new String[]{"block.anvil.place", "block.chain.break"};
+                case 19 -> new String[]{"entity.phantom.flap", "entity.ghast.shoot"};
+                case 20 -> new String[]{"block.glass.break", "block.powder_snow.step"};
+                case 21 -> new String[]{"entity.guardian.attack", "block.beacon.deactivate"};
+                default -> new String[]{"ambient.cave", "entity.player.breath", "entity.wither.ambient"};
+            };
+            sound(noises[RANDOM.nextInt(noises.length)], 0.7F + RANDOM.nextFloat() * 0.6F, 0.35F);
+        }
     }
 
     /** Blood and a squelch, once for each key. x and y are measured from the corner of the stage. */
     static void splat(int key, int x, int y) {
         if (!HIT.add(key)) return;
         long now = System.currentTimeMillis();
-        if (now - lastSound >= 60) {
-            lastSound = now;
-            sound("entity.slime.squish", 0.8F);
-        }
+        if (key >= 0) death(key); // the keys below 0 are only decoration
         if (Settings.blood && SPLATS.size() < 80) SPLATS.add(new Splat(x, y, now, key));
     }
 
     private static void blood(GuiGraphics g, int x, int y) {
         if (!Settings.blood) return;
         for (Splat s : SPLATS) {
-            double t = Math.min(0.7, (System.currentTimeMillis() - s.at) / 1000.0);
+            double age = (System.currentTimeMillis() - s.at) / 1000.0, t = Math.min(0.9, age);
+            int fade = (int) (255 * Math.max(0, Math.min(1, 2.2 - age)));
+            if (fade < 8) continue;
             int px = x + s.x, py = y + s.y;
-            g.fill(px - 3, py - 1, px + 4, py + 2, 0xC08A0000); // the stain
-            g.fill(px - 1, py - 3, px + 2, py + 4, 0xC08A0000);
-            g.fill(px + 1, py + 3, px + 2, py + 4 + (int) (t * 14), 0xC08A0000); // a drip
+            int dark = (fade * 3 / 4) << 24 | 0x700000, bright = fade << 24 | 0xA80000;
+            g.fill(px - 5, py - 2, px + 6, py + 3, dark);
+            g.fill(px - 2, py - 5, px + 3, py + 6, dark);
+            for (int d = -3; d <= 3; d += 3) g.fill(px + d, py + 3, px + d + 1, py + 5 + (int) (t * (12 + d * 2)), dark);
             Random r = new Random(s.key * 31L + 7);
-            for (int i = 0; i < 12; i++) {
-                double angle = r.nextDouble() * Math.PI * 2, speed = 15 + r.nextDouble() * 35;
+            for (int i = 0; i < 26; i++) {
+                double angle = r.nextDouble() * Math.PI * 2, speed = 18 + r.nextDouble() * 55;
                 int dx = px + (int) (Math.cos(angle) * speed * t);
-                int dy = py + (int) (Math.sin(angle) * speed * t + 40 * t * t);
-                int size = 1 + r.nextInt(2);
-                g.fill(dx, dy, dx + size, dy + size, 0xFFC80000);
+                int dy = py + (int) (Math.sin(angle) * speed * t + 55 * t * t);
+                int size = 1 + r.nextInt(3);
+                g.fill(dx, dy, dx + size, dy + size, i % 3 == 0 ? dark : bright);
             }
         }
     }
@@ -95,6 +146,7 @@ final class Games {
         game = -1;
         SPLATS.clear();
         HIT.clear();
+        QUEUE.clear();
     }
 
     static boolean play(int which) {
@@ -108,6 +160,7 @@ final class Games {
         seed = RANDOM.nextLong();
         SPLATS.clear();
         HIT.clear();
+        QUEUE.clear();
         testing = test;
         game = which;
         length = (Settings.gameLength > 0 ? Settings.gameLength : Arena.SECONDS[which]) * 1000L;
@@ -123,6 +176,13 @@ final class Games {
     }
 
     static void tick() {
+        long time = System.currentTimeMillis();
+        for (Iterator<Later> it = QUEUE.iterator(); it.hasNext(); ) {
+            Later l = it.next();
+            if (time < l.at) continue;
+            sound(l.id, l.pitch, l.volume);
+            it.remove();
+        }
         if (playing() && System.currentTimeMillis() - startAt >= length) {
             revealed = true;
             revealedAt = System.currentTimeMillis();
@@ -161,6 +221,7 @@ final class Games {
         long now = System.currentTimeMillis();
         double p = Math.max(0, Math.min(1, (now - startAt) / (double) length));
         double done = revealed ? Math.max(0.001, Math.min(1, (now - revealedAt) / 1200.0)) : 0;
+        if (!revealed && now >= startAt) soundscape(p);
         g.enableScissor(x, y, x + w, y + h);
         g.fillGradient(x + 1, y + 1, x + w - 1, y + h - 1, 0xFF1B2140, 0xFF07080E);
         Arena.draw(g, x, y, w, h, game, names, winner, seed, p, done);

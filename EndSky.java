@@ -53,7 +53,7 @@ public final class EndSky {
                 new Matrix4f().rotationX(quarter * 2), new Matrix4f().rotationZ(quarter),
                 new Matrix4f().rotationZ(-quarter)};
         int[][] corners = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
-        float edge = 0.5F / 512; // stops one side bleeding into the next
+        float edge = 0.5F / 768; // stops one side bleeding into the next
         try (ByteBufferBuilder bytes = ByteBufferBuilder.exactlySized(
                 24 * DefaultVertexFormat.POSITION_TEX_COLOR.getVertexSize())) {
             BufferBuilder builder = new BufferBuilder(bytes, VertexFormat.Mode.QUADS,

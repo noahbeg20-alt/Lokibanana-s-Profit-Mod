@@ -24,36 +24,83 @@ final class Ui {
     static final int PANEL = 0x80101412, CARD = 0x60303634, TEXT = 0xFFFFFFFF,
             DIM = 0xFFAAAAAA, GREEN = 0xFF55FF88, RED = 0xFFFF5555;
 
-    /** Rounded rectangle. Rows never overlap, so see-through colours stay even. */
+    private static final int RADIUS = 6;
+
+    /** Rounded rectangle with smooth corners. Rows never overlap, so see-through colours stay even. */
     static void round(GuiGraphics g, int x, int y, int w, int h, int color) {
-        int r = Math.min(5, Math.min(w, h) / 2);
-        for (int i = 0; i < r; i++) {
-            double d = r - i - 0.5;
-            int inset = r - (int) Math.round(Math.sqrt(r * r - d * d));
-            g.fill(x + inset, y + i, x + w - inset, y + i + 1, color);
-            g.fill(x + inset, y + h - i - 1, x + w - inset, y + h - i, color);
-        }
-        g.fill(x, y + r, x + w, y + h - r, color);
+        shape(g, x, y, w, h, Math.min(RADIUS, Math.min(w, h) / 2.0), 0, color);
     }
 
-    /** A thin border that follows the rounded corners of round(). */
+    /** A thin border that follows the corners of round(). */
     static void outline(GuiGraphics g, int x, int y, int w, int h, int color) {
-        int r = 5, previous = r;
-        for (int i = 0; i < r; i++) {
-            double d = r - i - 0.5;
-            int inset = r - (int) Math.round(Math.sqrt(r * r - d * d));
-            int run = i == 0 ? w - 2 * inset : Math.max(1, previous - inset);
-            for (int row : new int[]{y + i, y + h - i - 1}) {
-                if (i == 0) g.fill(x + inset, row, x + w - inset, row + 1, color);
-                else {
-                    g.fill(x + inset, row, x + inset + run, row + 1, color);
-                    g.fill(x + w - inset - run, row, x + w - inset, row + 1, color);
+        outline(g, x, y, w, h, RADIUS, color);
+    }
+
+    static void outline(GuiGraphics g, int x, int y, int w, int h, int radius, int color) {
+        shape(g, x, y, w, h, Math.min(radius, Math.min(w, h) / 2.0), 1, color);
+    }
+
+    /**
+     * Drawn in real screen pixels, with the edge pixels faded by how much of them the curve covers.
+     * border 0 fills the shape; otherwise only a ring that many GUI pixels wide is drawn.
+     */
+    private static void shape(GuiGraphics g, int x, int y, int w, int h, double radius, int border, int color) {
+        float guiScale = Math.max(1F, (float) Minecraft.getInstance().getWindow().getGuiScale());
+        // how many screen pixels one unit covers here, including any menu or HUD zoom
+        float kx = guiScale * Math.max(0.02F, Math.abs(g.pose().m00()));
+        float ky = guiScale * Math.max(0.02F, Math.abs(g.pose().m11()));
+        int pw = Math.round(w * kx), ph = Math.round(h * ky);
+        if (pw <= 0 || ph <= 0) return;
+        double r = Math.min(radius * ky, Math.min(pw, ph) / 2.0);
+        double t = border == 0 ? 0 : Math.max(1, Math.round(border * ky));
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(1F / kx, 1F / ky);
+        int corner = (int) Math.ceil(Math.max(r, t));
+        corner = Math.min(corner, ph / 2);
+        for (int i = 0; i < corner; i++) {
+            double outer = inset(r, i + 0.5);
+            double inner = Double.NaN; // where the hole starts on this row, if there is one
+            if (border > 0 && i >= t) inner = t + inset(Math.max(0, r - t), i - t + 0.5);
+            for (int row : new int[]{i, ph - 1 - i}) {
+                if (Double.isNaN(inner)) {
+                    span(g, outer, pw - outer, row, row + 1, color);
+                } else {
+                    span(g, outer, inner, row, row + 1, color);
+                    span(g, pw - inner, pw - outer, row, row + 1, color);
                 }
             }
-            previous = inset;
         }
-        g.fill(x, y + r, x + 1, y + h - r, color);
-        g.fill(x + w - 1, y + r, x + w, y + h - r, color);
+        if (ph - corner > corner) { // the straight middle
+            if (border == 0) {
+                g.fill(0, corner, pw, ph - corner, color);
+            } else {
+                g.fill(0, corner, (int) t, ph - corner, color);
+                g.fill(pw - (int) t, corner, pw, ph - corner, color);
+            }
+        }
+        g.pose().popMatrix();
+    }
+
+    /** How far the curve is pulled in from the side, this far down from the top. */
+    private static double inset(double r, double down) {
+        if (down >= r) return 0;
+        double d = r - down;
+        return r - Math.sqrt(r * r - d * d);
+    }
+
+    /** A run of one row, its two end pixels faded to match how much of them it covers. */
+    private static void span(GuiGraphics g, double from, double to, int top, int bottom, int color) {
+        if (to <= from) return;
+        int first = (int) Math.ceil(from), last = (int) Math.floor(to);
+        int alpha = color >>> 24, rgb = color & 0xFFFFFF;
+        if (last < first) { // less than one pixel wide
+            g.fill(last, top, last + 1, bottom, (int) (alpha * (to - from)) << 24 | rgb);
+            return;
+        }
+        if (last > first) g.fill(first, top, last, bottom, color);
+        if (first > from) g.fill(first - 1, top, first, bottom, (int) (alpha * (first - from)) << 24 | rgb);
+        if (to > last) g.fill(last, top, last + 1, bottom, (int) (alpha * (to - last)) << 24 | rgb);
     }
 
     static String signed(double v) {
@@ -84,6 +131,13 @@ final class Ui {
         return y + h - 1 - (int) Math.round((value - min + pad) / (max - min + pad * 2) * (h - 1));
     }
 
+    /** The balance at a point along the graph (0 to n-1): flat, then a quick rounded step to the next. */
+    static double valueAt(List<History.Point> p, double at) {
+        int n = p.size(), a = Math.max(0, Math.min(n - 1, (int) at)), b = Math.min(n - 1, a + 1);
+        double f = Math.max(0, Math.min(1, (at - a - 0.65) / 0.35)), ease = f * f * (3 - 2 * f);
+        return p.get(a).money() + (p.get(b).money() - p.get(a).money()) * ease;
+    }
+
     /** A smooth curve through the balances, drawn in real screen pixels so it isn't blocky. */
     static void graph(GuiGraphics g, List<History.Point> p, int x, int y, int w, int h) {
         if (p.isEmpty()) return;
@@ -103,9 +157,8 @@ final class Ui {
         int previous = -1, done = 0;
         for (int i = 0; i < pw; i++) {
             double at = i * (n - 1.0) / Math.max(1, pw - 1);
-            int a = Math.min(n - 1, (int) at), b = Math.min(n - 1, a + 1);
-            double f = at - a, ease = f * f * (3 - 2 * f); // eases in and out, never overshoots
-            double value = p.get(a).money() + (p.get(b).money() - p.get(a).money()) * ease;
+            int a = Math.min(n - 1, (int) at);
+            double value = valueAt(p, at);
             int py = (int) Math.round((1 - (value - low) / span) * (ph - thick));
             int top = py, bottom = py;
             for (; done <= a; done++) { // keep peaks when many entries share a column

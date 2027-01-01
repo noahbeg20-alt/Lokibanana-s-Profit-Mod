@@ -1,1 +1,9 @@
-{ "key.donutprofit.streak_add": "Add Win Streak", "key.donutprofit.streak_reset": "Reset Win Streak", "key.donutprofit.graph": "Open balance graph", "key.category.donutprofit.main": "Donut Profit" }
+{
+  "key.donutprofit.streak_add": "Add Win Streak",
+  "key.donutprofit.streak_reset": "Reset Win Streak",
+  "key.donutprofit.graph": "Open balance graph",
+  "key.category.donutprofit.main": "Donut Profit",
+  "key.donutprofit.song_next": "Skip song",
+  "key.donutprofit.song_previous": "Previous song",
+  "key.donutprofit.song_pause": "Pause or play song"
+}

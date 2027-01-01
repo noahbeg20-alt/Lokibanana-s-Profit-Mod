@@ -24,7 +24,15 @@ final class Settings {
     static int theme = 0, skySpeed = 1, tint = -1, glow = -1;
     static boolean bars = false, stars = false, fpsHud = false, coordsHud = false, pingHud = false, clockHud = false;
     static String friends = "";
+    static String apiKey = "", savedSearches = "", prices = ""; // the key is only ever sent to api.donutsmp.net
     static int friendColor = 0xFFD23F;
+    static boolean music = false, lyricsHud = true;
+    static int lyricOffset = 0; // milliseconds
+    static float lyricX = -1F, lyricY = -1F;
+    static int lyricFont = 0, lyricColor = 0xFFFFFF, lyricIn = 12, lyricOut = 6, lyricSize = 150;
+    static boolean lyricGlow = true, lyricBox = false, lyricAround = false, lyricCaps = true, auctionGrid = true;
+    static String pinned = ""; // the auction search kept on screen
+    static float pinX = 0F, pinY = 0.4F;
 
     static java.util.List<String> friendList() {
         return new java.util.ArrayList<>(friends.isEmpty() ? java.util.List.of() : java.util.List.of(friends.split(",")));
@@ -32,9 +40,15 @@ final class Settings {
 
     static float[] smallX = {0F, 0F, 0F, 0F}, smallY = {0.02F, 0.09F, 0.16F, 0.23F};
 
+    // -1 until dragged: the giveaway box uses its corner, the pay pop-up its style's usual spot
+    static float boxX = -1F, boxY = -1F, popX = -1F, popY = -1F;
+
     static void resetHudPlaces() {
+        boxX = boxY = popX = popY = lyricX = lyricY = -1F;
         posX = 1F;
         posY = 0F;
+        pinX = 0F;
+        pinY = 0.4F;
         for (int i = 0; i < 4; i++) {
             smallX[i] = 0F;
             smallY[i] = 0.02F + i * 0.07F;
@@ -97,7 +111,32 @@ final class Settings {
             pingHud = Boolean.parseBoolean(p.getProperty("pingHud", "false"));
             clockHud = Boolean.parseBoolean(p.getProperty("clockHud", "false"));
             friends = p.getProperty("friends", "");
+            apiKey = p.getProperty("apiKey", "");
+            savedSearches = p.getProperty("savedSearches", "");
+            prices = p.getProperty("prices", "");
+            music = Boolean.parseBoolean(p.getProperty("music", "false"));
+            lyricsHud = Boolean.parseBoolean(p.getProperty("lyricsHud", "true"));
+            lyricOffset = Math.clamp(Integer.parseInt(p.getProperty("lyricOffset", "0")), -10000, 10000);
+            lyricX = Math.clamp(Float.parseFloat(p.getProperty("lyricX", "-1")), -1F, 1F);
+            lyricY = Math.clamp(Float.parseFloat(p.getProperty("lyricY", "-1")), -1F, 1F);
+            lyricFont = Math.floorMod(Integer.parseInt(p.getProperty("lyricFont", "0")), LyricStyle.FONTS.length);
+            lyricColor = Math.max(-2, Integer.parseInt(p.getProperty("lyricColor", "" + 0xFFFFFF)));
+            lyricIn = Math.floorMod(Integer.parseInt(p.getProperty("lyricIn", "12")), LyricStyle.ANIMS.length);
+            lyricOut = Math.floorMod(Integer.parseInt(p.getProperty("lyricOut", "6")), LyricStyle.ANIMS.length);
+            lyricSize = Math.clamp(Integer.parseInt(p.getProperty("lyricSize", "150")), 75, 250);
+            lyricGlow = Boolean.parseBoolean(p.getProperty("lyricGlow", "true"));
+            lyricBox = Boolean.parseBoolean(p.getProperty("lyricBox", "false"));
+            lyricAround = Boolean.parseBoolean(p.getProperty("lyricAround", "false"));
+            lyricCaps = Boolean.parseBoolean(p.getProperty("lyricCaps", "true"));
+            auctionGrid = Boolean.parseBoolean(p.getProperty("auctionGrid", "true"));
+            pinned = p.getProperty("pinned", "");
+            pinX = Math.clamp(Float.parseFloat(p.getProperty("pinX", "0")), 0F, 1F);
+            pinY = Math.clamp(Float.parseFloat(p.getProperty("pinY", "0.4")), 0F, 1F);
             friendColor = Integer.parseInt(p.getProperty("friendColor", "16765503")) & 0xFFFFFF;
+            boxX = Math.clamp(Float.parseFloat(p.getProperty("boxX", "-1")), -1F, 1F);
+            boxY = Math.clamp(Float.parseFloat(p.getProperty("boxY", "-1")), -1F, 1F);
+            popX = Math.clamp(Float.parseFloat(p.getProperty("popX", "-1")), -1F, 1F);
+            popY = Math.clamp(Float.parseFloat(p.getProperty("popY", "-1")), -1F, 1F);
             for (int i = 0; i < 4; i++) {
                 smallX[i] = Math.clamp(Float.parseFloat(p.getProperty("smallX" + i, "" + smallX[i])), 0F, 1F);
                 smallY[i] = Math.clamp(Float.parseFloat(p.getProperty("smallY" + i, "" + smallY[i])), 0F, 1F);
@@ -155,7 +194,32 @@ final class Settings {
             p.setProperty("pingHud", String.valueOf(pingHud));
             p.setProperty("clockHud", String.valueOf(clockHud));
             p.setProperty("friends", friends);
+            p.setProperty("apiKey", apiKey);
+            p.setProperty("savedSearches", savedSearches);
+            p.setProperty("prices", prices);
+            p.setProperty("music", String.valueOf(music));
+            p.setProperty("lyricsHud", String.valueOf(lyricsHud));
+            p.setProperty("lyricOffset", String.valueOf(lyricOffset));
+            p.setProperty("lyricX", String.valueOf(lyricX));
+            p.setProperty("lyricY", String.valueOf(lyricY));
+            p.setProperty("lyricFont", String.valueOf(lyricFont));
+            p.setProperty("lyricColor", String.valueOf(lyricColor));
+            p.setProperty("lyricIn", String.valueOf(lyricIn));
+            p.setProperty("lyricOut", String.valueOf(lyricOut));
+            p.setProperty("lyricSize", String.valueOf(lyricSize));
+            p.setProperty("lyricGlow", String.valueOf(lyricGlow));
+            p.setProperty("lyricBox", String.valueOf(lyricBox));
+            p.setProperty("lyricCaps", String.valueOf(lyricCaps));
+            p.setProperty("lyricAround", String.valueOf(lyricAround));
+            p.setProperty("auctionGrid", String.valueOf(auctionGrid));
+            p.setProperty("pinned", String.valueOf(pinned));
+            p.setProperty("pinX", String.valueOf(pinX));
+            p.setProperty("pinY", String.valueOf(pinY));
             p.setProperty("friendColor", String.valueOf(friendColor));
+            p.setProperty("boxX", String.valueOf(boxX));
+            p.setProperty("boxY", String.valueOf(boxY));
+            p.setProperty("popX", String.valueOf(popX));
+            p.setProperty("popY", String.valueOf(popY));
             for (int i = 0; i < 4; i++) {
                 p.setProperty("smallX" + i, String.valueOf(smallX[i]));
                 p.setProperty("smallY" + i, String.valueOf(smallY[i]));
