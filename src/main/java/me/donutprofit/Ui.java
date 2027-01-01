@@ -46,7 +46,7 @@ final class Ui {
         g.drawString(font, value, x + 7, y + 16, accent);
     }
 
-    /** Spiky line: every balance change gets the same width, joined by straight lines. */
+    /** Flat until the balance changes, then straight up or down. */
     static void graph(GuiGraphics g, List<History.Point> p, int x, int y, int w, int h) {
         if (p.isEmpty()) return;
         double min = p.get(0).money(), max = min;
@@ -55,20 +55,16 @@ final class Ui {
             max = Math.max(max, q.money());
         }
         if (max == min) { max += 1; min -= 1; }
-        int last = p.size() - 1, previous = -1;
+        int previous = -1, done = 0;
         for (int i = 0; i < w; i++) {
-            double pos = (double) i * last / Math.max(1, w - 1);
-            int a = (int) pos, b = Math.min(last, a + 1);
-            double value = p.get(a).money() + (p.get(b).money() - p.get(a).money()) * (pos - a);
-            double low = value, high = value;
-            // keep peaks that fall between two pixel columns
-            int end = (int) ((double) (i + 1) * last / Math.max(1, w - 1));
-            for (int j = a + 1; j <= Math.min(end, last); j++) {
-                low = Math.min(low, p.get(j).money());
-                high = Math.max(high, p.get(j).money());
+            int index = Math.min(p.size() - 1, i * p.size() / w);
+            int py = toY(p.get(index).money(), min, max, y, h);
+            int top = py, bottom = py;
+            for (; done <= index; done++) { // keep peaks when points share a column
+                int other = toY(p.get(done).money(), min, max, y, h);
+                top = Math.min(top, other);
+                bottom = Math.max(bottom, other);
             }
-            int py = toY(value, min, max, y, h);
-            int top = toY(high, min, max, y, h), bottom = toY(low, min, max, y, h);
             if (previous >= 0) { top = Math.min(top, previous); bottom = Math.max(bottom, previous); }
             g.fill(x + i, py, x + i + 1, y + h, 0x20FFFFFF);
             g.fill(x + i, top, x + i + 1, bottom + 1, TEXT);

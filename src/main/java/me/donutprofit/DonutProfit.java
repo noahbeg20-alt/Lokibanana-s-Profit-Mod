@@ -73,10 +73,12 @@ public class DonutProfit implements ClientModInitializer {
             track(mc);
         });
 
-        ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
-            Minecraft mc = Minecraft.getInstance();
-            if (!overlay && onDonut(mc)) payments(mc).read(message.getString());
+        ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
+            if (!overlay) onMessage(message.getString());
+            return true;
         });
+        ClientReceiveMessageEvents.CHAT.register((message, signed, sender, params, time) ->
+                onMessage(message.getString()));
 
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("donutprofit", "hud"),
                 (graphics, delta) -> {
@@ -111,6 +113,18 @@ public class DonutProfit implements ClientModInitializer {
     private static History history(Minecraft mc) {
         if (history == null) history = new History(mc.getUser().getProfileId());
         return history;
+    }
+
+    private static void onMessage(String text) {
+        Minecraft mc = Minecraft.getInstance();
+        if (onDonut(mc)) payments(mc).read(text);
+    }
+
+    /** A payment moves the graph straight away, without waiting for the sidebar. */
+    static void paymentMoved(double amount) {
+        if (current == null) return;
+        current = Math.max(0, current + amount);
+        history(Minecraft.getInstance()).add(current);
     }
 
     static Payments payments(Minecraft mc) {

@@ -199,7 +199,7 @@ final class MenuScreen extends Screen {
         Sounds.play();
     }
 
-    private void stats(GuiGraphics g, int x, int y, int w) {
+    private void stats(GuiGraphics g, int x, int y, int w, int mouseX, int mouseY) {
         Payments payments = DonutProfit.payments(Minecraft.getInstance());
         ZoneId zone = ZoneId.systemDefault();
         LocalDate now = LocalDate.now();
@@ -243,6 +243,7 @@ final class MenuScreen extends Screen {
                     bx + slot / 2, top + 59, Ui.DIM);
         }
 
+        int hovered = mouseX >= x + 4 && mouseY >= top && mouseY < top + 70 ? (mouseX - x - 4) / slot : -1;
         g.drawString(font, "Best Payers", x + 2, top + 74, Ui.TEXT);
         List<Payments.Person> best = payments.ranked();
         best.sort((a, b) -> Double.compare(b.got, a.got));
@@ -250,6 +251,17 @@ final class MenuScreen extends Screen {
             int ry = top + 85 + i * 11;
             g.drawString(font, (i + 1) + ". " + best.get(i).name, x + 2, ry, Ui.DIM);
             column(g, Money.format(best.get(i).got), x + w - 4, ry, Ui.GREEN);
+        }
+
+        if (hovered >= 0 && hovered < 14) { // drawn last so it sits on top
+            double v = days[hovered];
+            String date = now.minusDays(13 - hovered).format(DateTimeFormatter.ofPattern("d MMM"));
+            String result = v > 0 ? "Made " + Money.format(v) : v < 0 ? "Lost " + Money.format(-v) : "No Change";
+            int bw = Math.max(font.width(date), font.width(result)) + 8;
+            int bx = Math.max(x, Math.min(x + w - bw, x + 4 + hovered * slot + slot / 2 - bw / 2));
+            Ui.round(g, bx, top + 4, bw, 22, 0xF0000000);
+            g.drawString(font, result, bx + 4, top + 7, v < 0 ? Ui.RED : Ui.GREEN);
+            g.drawString(font, date, bx + 4, top + 17, Ui.TEXT);
         }
     }
 
@@ -306,7 +318,8 @@ final class MenuScreen extends Screen {
                 h = Math.min(220, (int) (height * 100F / Settings.menuScale) - 8);
         int x = (width - w) / 2, y = (height - h) / 2;
         Ui.round(g, x, y, w, h, Ui.PANEL);
-        g.drawString(font, "Donut Profit", x + 8, y + 8, Ui.TEXT);
+        g.drawString(font, "Lokibanana's", x + 5, y + 4, Ui.TEXT);
+        g.drawString(font, "Profit Mod", x + 5, y + 13, Ui.TEXT);
 
         button(g, x + 6, y + 24, 52, "Home", tab == 0, () -> tab = 0);
         button(g, x + 6, y + 40, 52, "Money", tab == 1, () -> tab = 1);
@@ -323,7 +336,7 @@ final class MenuScreen extends Screen {
                 button(g, cx + i * (third + 4), y + 6, third, pages[i], sub == i, () -> sub = page);
             }
             if (sub == 1) {
-                stats(g, cx, y + 28, cw);
+                stats(g, cx, y + 28, cw, mouseX, mouseY);
                 return;
             }
             if (sub == 3) {
@@ -419,19 +432,16 @@ final class MenuScreen extends Screen {
 
         String footer = "Since " + DATE.format(Instant.ofEpochMilli(p.get(0).time()));
         if (mouseX >= gx && mouseX < gx + gw && mouseY >= gy && mouseY < gy + gh) {
-            // Read the line exactly where the mouse is, not just at recorded points.
-            double pos = (double) (mouseX - gx) * (p.size() - 1) / Math.max(1, gw - 1);
-            int i = Math.min((int) pos, p.size() - 1), j = Math.min(i + 1, p.size() - 1);
-            double f = pos - i;
-            double value = p.get(i).money() + (p.get(j).money() - p.get(i).money()) * f;
-            long time = p.get(i).time() + (long) ((p.get(j).time() - p.get(i).time()) * f);
+            int i = Math.max(0, Math.min(p.size() - 1, (mouseX - gx) * p.size() / Math.max(1, gw)));
+            double value = p.get(i).money();
+            long time = p.get(i).time();
             double range_ = max == min ? 2 : max - min;
             double floor = max == min ? min - 1 : min;
             int dotY = gy + gh - 1 - (int) Math.round((value - floor) / range_ * (gh - 2));
             g.fill(mouseX, gy, mouseX + 1, gy + gh, Ui.PURPLE_HOVER);
             Ui.round(g, mouseX - 2, dotY - 2, 5, 5, Ui.PURPLE);
             label(g, Money.format(value), DATE.format(Instant.ofEpochMilli(time)), mouseX, dotY, gx, gy, gw, gh);
-            footer = (f > 0.001 && i != j ? "About " : "") + Money.format(value)
+            footer = Money.format(value)
                     + " On " + DATE.format(Instant.ofEpochMilli(time));
         }
         if (!(mouseX >= gx && mouseX < gx + gw && mouseY >= gy && mouseY < gy + gh)) {

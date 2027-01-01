@@ -95,6 +95,7 @@ final class Payments {
     private void record(String name, double amount) {
         long time = System.currentTimeMillis();
         apply(name, amount, time);
+        DonutProfit.paymentMoved(amount);
         if (amount > 0) {
             Popups.show(name, amount);
             Sounds.payment(amount);
