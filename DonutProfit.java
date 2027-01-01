@@ -11,7 +11,6 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -46,6 +45,7 @@ public class DonutProfit implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         Settings.load();
+        StylePages.theme();
         KeyMapping.Category category =
                 KeyMapping.Category.register(Identifier.fromNamespaceAndPath("donutprofit", "main"));
         KeyMapping plus = KeyBindingHelper.registerKeyBinding(new KeyMapping(
@@ -72,6 +72,7 @@ public class DonutProfit implements ClientModInitializer {
             }
             track(mc);
             Nature.tick(mc);
+            EndSky.load();
             Giveaway.tick();
         });
 
@@ -84,6 +85,7 @@ public class DonutProfit implements ClientModInitializer {
 
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("donutprofit", "hud"),
                 (graphics, delta) -> {
+                    if (!Minecraft.getInstance().options.hideGui) Overlay.draw(graphics);
                     drawHud(graphics);
                     if (!Minecraft.getInstance().options.hideGui) {
                         Popups.drawOnScreen(graphics);
@@ -176,12 +178,19 @@ public class DonutProfit implements ClientModInitializer {
         return lines;
     }
 
+    private static int baseWidth(Minecraft mc) {
+        String profit = Ui.signed(sessionProfit());
+        int widest = Math.max(mc.font.width("PROFIT THIS SESSION"),
+                Math.max(mc.font.width(profit) * 2, mc.font.width("Profit: " + profit)));
+        return Math.max(124, widest + 20);
+    }
+
     static int cardWidth(Minecraft mc) {
-        return Math.round(Math.max(132, mc.font.width(mc.getUser().getName()) + 52) * Settings.scale / 100F);
+        return Math.round(baseWidth(mc) * Settings.scale / 100F);
     }
 
     static int cardHeight() {
-        return Math.round(46 * Settings.scale / 100F);
+        return Math.round(54 * Settings.scale / 100F);
     }
 
     static int cardLeft(int screenWidth, int cardWidth) {
@@ -198,43 +207,46 @@ public class DonutProfit implements ClientModInitializer {
         if (!(mc.screen instanceof HudScreen)) drawCard(g, mc); // the move screen draws its own
     }
 
-    /** A card that flips every 5 seconds between profit and win streak. */
+    /** A card that flips every 2 seconds between win streak and session profit. */
     static void drawCard(GuiGraphics g, Minecraft mc) {
-        String name = mc.getUser().getName();
-        int w = Math.max(132, mc.font.width(name) + 52), h = 46;
+        int w = baseWidth(mc), h = 54;
         float scale = Settings.scale / 100F;
         int shownW = cardWidth(mc);
         int left = cardLeft(g.guiWidth(), shownW);
         int top = cardTop(g.guiHeight(), cardHeight());
 
         long time = System.currentTimeMillis();
-        boolean streakSide = (time / 5000) % 2 == 1;
-        long part = time % 5000;
+        boolean streakSide = (time / 2000) % 2 == 0;
+        long part = time % 2000;
         // squash to nothing just before the change, then grow back after it
-        float flip = Math.max(0.02F, Math.min(1F, Math.min(part, 5000 - part) / 200F));
+        float flip = Math.max(0.02F, Math.min(1F, Math.min(part, 2000 - part) / 150F));
 
         g.pose().pushMatrix();
         g.pose().translate(left + shownW / 2F, top);
         g.pose().scale(scale * flip, scale);
         g.pose().translate(-w / 2F, 0F);
 
-        Ui.round(g, 0, 0, w, h, Ui.PANEL);
-        for (int i = 0; i < 15; i++) { // rain
+        Ui.round(g, 0, 0, w, h, 0xB0101214);
+        Ui.outline(g, 0, 0, w, h, 0x90FFFFFF);
+        for (int i = 0; i < 15; i++) { // falling lines
             int rx = 3 + (i * 47 + 5) % (w - 6);
-            int ry = (int) ((time / (14 + i % 4 * 5) + i * 29L) % (h + 8)) - 6;
+            int ry = (int) ((time / (5 + i % 4 * 2) + i * 29L) % (h + 8)) - 6;
             int from = Math.max(2, ry), to = Math.min(h - 2, ry + 5);
-            if (to > from) g.fill(rx, from, rx + 1, to, 0x70FFFFFF);
+            if (to > from) g.fill(rx, from, rx + 1, to, 0x60FFFFFF);
         }
-        if (streakSide) {
-            g.drawCenteredString(mc.font, "Win Streak:", w / 2, 11, Ui.TEXT);
-            g.drawCenteredString(mc.font, String.valueOf(Settings.streak), w / 2, 26, Ui.GREEN);
-        } else {
-            PlayerFaceRenderer.draw(g, mc.player.getSkin(), 7, 7, 32);
-            double profit = sessionProfit();
-            g.drawString(mc.font, name, 46, 7, Ui.DIM);
-            g.drawString(mc.font, Ui.signed(profit), 46, 19, profit < 0 ? Ui.RED : Ui.GREEN);
-            g.drawString(mc.font, "Bal " + (current == null ? "..." : Money.format(current)), 46, 31, Ui.TEXT);
-        }
+        double profit = sessionProfit();
+        int profitColor = profit < 0 ? Ui.RED : Ui.GREEN;
+        String streak = String.valueOf(Settings.streak);
+        g.drawString(mc.font, streakSide ? "WIN STREAK" : "PROFIT THIS SESSION", 10, 7, 0xFFDDDDDD);
+        g.pose().pushMatrix();
+        g.pose().translate(10, 20);
+        g.pose().scale(2F, 2F);
+        g.drawString(mc.font, streakSide ? streak : Ui.signed(profit), 0, 0, streakSide ? Ui.TEXT : profitColor);
+        g.pose().popMatrix();
+        String label = streakSide ? "Profit: " : "Win streak: ";
+        g.drawString(mc.font, label, 10, 40, Ui.DIM);
+        g.drawString(mc.font, streakSide ? Ui.signed(profit) : streak, 10 + mc.font.width(label), 40,
+                streakSide ? profitColor : 0xFFFFD23F);
         g.pose().popMatrix();
     }
 }

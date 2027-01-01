@@ -29,10 +29,9 @@ final class Sounds {
             {"Enchant", "block.enchantment_table.use"},
             {"Arrow Ding", "entity.arrow.hit_player"},
     };
-    static final double[] MINIMUMS = {0, 100e3, 1e6, 5e6, 10e6, 100e6, 500e6, 1e9};
 
     static void payment(double amount) {
-        if (Settings.sound && amount >= MINIMUMS[Settings.soundMin]) play();
+        if (Settings.sound && amount >= Settings.soundFrom) play();
     }
 
     static void play() {

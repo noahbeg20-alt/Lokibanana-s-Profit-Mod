@@ -7,7 +7,6 @@ import java.util.*;
 
 /** The timer, who has entered, the winner and the on-screen box. */
 final class Giveaway {
-    static final int[] MINUTES = {1, 2, 3, 5, 10, 15, 30};
     static final String[] STYLES = {"Classic", "Banner", "Neon", "Gold"};
     static final String[] CORNERS = {"Top Left", "Top Middle", "Top Right", "Bottom Left", "Bottom Right"};
 
@@ -21,13 +20,15 @@ final class Giveaway {
         users.clear();
         entries.clear();
         winner = null;
+        Games.clear();
         running = true;
-        endAt = System.currentTimeMillis() + MINUTES[Settings.giveawayTime] * 60_000L;
+        endAt = System.currentTimeMillis() + Settings.giveawaySeconds * 1000L;
     }
 
     static void stop() {
         running = false;
         winner = null;
+        Games.clear();
     }
 
     /** One entry per chat account and per IGN. */
@@ -42,21 +43,32 @@ final class Giveaway {
         if (users.contains(account) || entries.containsKey(key)) return;
         users.add(account);
         entries.put(key, ign);
+        Popups.skinOf(Minecraft.getInstance(), ign);
     }
 
     static void pick() {
-        if (entries.isEmpty()) return;
+        if (running || entries.isEmpty() || Games.playing()) return;
+        Games.clear();
         List<String> all = new ArrayList<>(entries.values());
         if (all.size() > 1) all.remove(winner); // a reroll gives someone else
-        winner = all.get(new Random().nextInt(all.size()));
+        reveal(all.get(new java.security.SecureRandom().nextInt(all.size())));
+    }
+
+    static void reveal(String name) {
+        winner = name;
         winnerUntil = System.currentTimeMillis() + 20_000;
+    }
+
+    /** Stop taking entries so a winner can be drawn. */
+    static void close() {
+        running = false;
     }
 
     static void tick() {
         if (running && System.currentTimeMillis() >= endAt) {
-            running = false;
-            pick();
+            close(); // the streamer chooses how to draw the winner
         }
+        Games.tick();
     }
 
     static void drawOnScreen(GuiGraphics g) {
@@ -90,7 +102,7 @@ final class Giveaway {
         }
         boolean done = !running && winner != null;
         long left = running ? Math.max(0, (endAt - System.currentTimeMillis()) / 1000)
-                : MINUTES[Settings.giveawayTime] * 60L;
+                : (long) Settings.giveawaySeconds;
         g.drawCenteredString(font, done ? "WINNER!" : "GIVEAWAY  " + left / 60 + ":" + String.format("%02d", left % 60),
                 x + w / 2, y + 6, title);
         g.drawCenteredString(font, done ? winner : "Type " + Settings.command + " YourIGN", x + w / 2, y + 22, accent);

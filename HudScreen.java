@@ -7,14 +7,14 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
-/** Drag the tracker anywhere. The position is saved when you let go. */
+/** Drag any HUD anywhere. The places are saved when you let go. */
 final class HudScreen extends Screen {
     private final Screen back;
-    private boolean dragging;
+    private int dragging = -1; // 0 to 3 are the small HUDs, 4 is the money card
     private double grabX, grabY;
 
     HudScreen(Screen back) {
-        super(Component.literal("Move Hud"));
+        super(Component.literal("Edit HUD"));
         this.back = back;
     }
 
@@ -37,41 +37,58 @@ final class HudScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
         super.render(g, mouseX, mouseY, delta);
-        g.drawCenteredString(font, "Drag The Tracker Where You Want It", width / 2, height / 2 - 10, Ui.TEXT);
+        g.drawCenteredString(font, "Drag Your HUDs Where You Want Them", width / 2, height / 2 - 10, Ui.TEXT);
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null) DonutProfit.drawCard(g, mc);
+        if (mc.player == null) return;
+        if (Settings.hud) DonutProfit.drawCard(g, mc);
+        for (int i = 0; i < 4; i++) Overlay.hud(g, i);
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
-        Minecraft mc = Minecraft.getInstance();
-        int w = DonutProfit.cardWidth(mc), h = DonutProfit.cardHeight();
-        int left = DonutProfit.cardLeft(width, w), top = DonutProfit.cardTop(height, h);
-        if (event.button() == 0 && event.x() >= left && event.x() < left + w
-                && event.y() >= top && event.y() < top + h) {
-            dragging = true;
-            grabX = event.x() - left;
-            grabY = event.y() - top;
-            return true;
+        if (event.button() == 0) {
+            for (int i = 4; i >= 0; i--) {
+                int[] b = box(i);
+                if (b != null && event.x() >= b[0] && event.x() < b[0] + b[2]
+                        && event.y() >= b[1] && event.y() < b[1] + b[3]) {
+                    dragging = i;
+                    grabX = event.x() - b[0];
+                    grabY = event.y() - b[1];
+                    return true;
+                }
+            }
         }
         return super.mouseClicked(event, doubled);
     }
 
+    private int[] box(int which) {
+        if (which < 4) return Overlay.box(which, width, height);
+        if (!Settings.hud) return null;
+        int w = DonutProfit.cardWidth(Minecraft.getInstance()), h = DonutProfit.cardHeight();
+        return new int[]{DonutProfit.cardLeft(width, w), DonutProfit.cardTop(height, h), w, h};
+    }
+
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
-        if (!dragging) return super.mouseDragged(event, dx, dy);
-        Minecraft mc = Minecraft.getInstance();
-        int freeW = Math.max(1, width - DonutProfit.cardWidth(mc));
-        int freeH = Math.max(1, height - DonutProfit.cardHeight());
-        Settings.posX = (float) Math.clamp((event.x() - grabX) / freeW, 0.0, 1.0);
-        Settings.posY = (float) Math.clamp((event.y() - grabY) / freeH, 0.0, 1.0);
+        if (dragging < 0) return super.mouseDragged(event, dx, dy);
+        int[] b = box(dragging);
+        if (b == null) return true;
+        float x = (float) Math.clamp((event.x() - grabX) / Math.max(1, width - b[2]), 0.0, 1.0);
+        float y = (float) Math.clamp((event.y() - grabY) / Math.max(1, height - b[3]), 0.0, 1.0);
+        if (dragging == 4) {
+            Settings.posX = x;
+            Settings.posY = y;
+        } else {
+            Settings.smallX[dragging] = x;
+            Settings.smallY[dragging] = y;
+        }
         return true;
     }
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
-        if (dragging) {
-            dragging = false;
+        if (dragging >= 0) {
+            dragging = -1;
             Settings.save();
             return true;
         }

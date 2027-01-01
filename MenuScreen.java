@@ -26,13 +26,13 @@ final class MenuScreen extends Screen {
             DateTimeFormatter.ofPattern("d MMM HH:mm").withZone(ZoneId.systemDefault());
     private final History history;
     private final List<Hit> hits = new ArrayList<>();
-    private int tab, scroll; // tab: 0 Home, 1 Money, 2 Settings, 3 Design
+    private int tab, scroll; // tab: 0 Home, 1 Money, 2 Settings, 3 Style
     private PlayerModel wide, slim;
     private EditBox search;
     private String query = "";
     private int sub; // Money pages: 0 Payments, 1 Stats, 2 Pop-ups, 3 Sound
-    private int design; // Design pages: 0 Layout, 1 Nature
-    private int giveawayPage; // 0 Setup, 1 Box
+    private int design = 2; // which page under Style
+    private int giveawayPage; // 0 Setup, 1 Box, 2 Games
     private EditBox twitchBox, youtubeBox, commandBox;
     private final int[] mouse = new int[2];
 
@@ -162,12 +162,15 @@ final class MenuScreen extends Screen {
         int half = (w - 4) / 2;
         button(g, x, y, half, "Show Pop-up: " + onOff(Settings.popups), Settings.popups, () -> {
             Settings.popups = !Settings.popups;
+            if (!Settings.popups) Popups.clear();
             Settings.save();
         });
-        button(g, x + half + 4, y, half, "From: " + Money.format(Popups.MINIMUMS[Settings.popupMin]), false, () -> {
-            Settings.popupMin = (Settings.popupMin + 1) % Popups.MINIMUMS.length;
-            Settings.save();
-        });
+        button(g, x + half + 4, y, half, "From: " + Money.format(Settings.popupFrom), false,
+                () -> ask("Show pop-ups from", "e.g. 0, 250k, 5m, 1b", Money.format(Settings.popupFrom).replace("$", ""), t -> {
+                    Double v = Values.money(t);
+                    if (v != null) Settings.popupFrom = v;
+                    return v != null;
+                }));
 
         Ui.round(g, x, y + 18, w, 52, Ui.CARD); // live preview
         Popups.draw(g, "Lokibanana", 100e6, x + w / 2,
@@ -187,10 +190,8 @@ final class MenuScreen extends Screen {
             Settings.popupAnim = (Settings.popupAnim + 1) % Popups.ANIMS.length;
             Settings.save();
         });
-        button(g, x + half + 4, y + 127, half, "Stays For: " + Popups.SECONDS[Settings.popupSecs] + "s", false, () -> {
-            Settings.popupSecs = (Settings.popupSecs + 1) % Popups.SECONDS.length;
-            Settings.save();
-        });
+        button(g, x + half + 4, y + 127, half, "Stays For: " + Values.time(Settings.popupSeconds), false,
+                () -> askTime("Pop-up stays for", Settings.popupSeconds, 1, 86400, v -> Settings.popupSeconds = v));
         button(g, x, y + 144, w, "Transparent Box: " + onOff(Settings.popupClear), Settings.popupClear, () -> {
             Settings.popupClear = !Settings.popupClear;
             Settings.save();
@@ -203,14 +204,17 @@ final class MenuScreen extends Screen {
             Settings.sound = !Settings.sound;
             Settings.save();
         });
-        button(g, x + half + 4, y, half, "From: " + Money.format(Sounds.MINIMUMS[Settings.soundMin]), false, () -> {
-            Settings.soundMin = (Settings.soundMin + 1) % Sounds.MINIMUMS.length;
-            Settings.save();
-        });
+        button(g, x + half + 4, y, half, "From: " + Money.format(Settings.soundFrom), false,
+                () -> ask("Play sound from", "e.g. 0, 250k, 5m, 1b", Money.format(Settings.soundFrom).replace("$", ""), t -> {
+                    Double v = Values.money(t);
+                    if (v != null) Settings.soundFrom = v;
+                    return v != null;
+                }));
 
         button(g, x, y + 18, 30, "-", false, () -> volume(-10));
         button(g, x + w - 30, y + 18, 30, "+", false, () -> volume(10));
-        g.drawCenteredString(font, "Volume: " + Settings.volume + "%", x + w / 2, y + 21, Ui.TEXT);
+        button(g, x + 34, y + 18, w - 68, "Volume: " + Settings.volume + "%", false,
+                () -> askNumber("Volume", Settings.volume, 0, 100, v -> Settings.volume = v));
 
         int col = (w - 12) / 4;
         for (int i = 0; i < Sounds.ALL.length; i++) {
@@ -225,29 +229,18 @@ final class MenuScreen extends Screen {
         button(g, x, y + 126, w, "Test Sound", false, Sounds::play);
     }
 
-    /** Click to turn one on, click it again to go back to normal. */
-    private void nature(GuiGraphics g, int x, int y, int w) {
-        int col = (w - 12) / 4;
-        g.drawString(font, "Sky", x, y + 2, Ui.TEXT);
-        g.drawString(font, "Weather", x, y + 54, Ui.TEXT);
-        for (int i = 0; i < 8; i++) {
-            int choice = i;
-            int bx = x + (i % 4) * (col + 4), row = (i / 4) * 17;
-            button(g, bx, y + 14 + row, col, Nature.SKIES[i], Settings.sky == i, () -> {
-                Settings.sky = Settings.sky == choice ? -1 : choice;
-                Settings.save();
-            });
-            button(g, bx, y + 66 + row, col, Nature.WEATHERS[i], Settings.weather == i, () -> {
-                Settings.weather = Settings.weather == choice ? -1 : choice;
-                Settings.save();
-            });
-        }
-    }
-
     private void giveaway(GuiGraphics g, int x, int y, int w, float delta) {
         int half = (w - 4) / 2;
-        button(g, x, y + 6, half, "Setup", giveawayPage == 0, () -> giveawayPage = 0);
-        button(g, x + half + 4, y + 6, half, "Box Style", giveawayPage == 1, () -> giveawayPage = 1);
+        String[] pages = {"Setup", "Box Style", "Games"};
+        int pw = (w - 8) / 3;
+        for (int i = 0; i < 3; i++) {
+            int page = i;
+            button(g, x + i * (pw + 4), y + 6, pw, pages[i], giveawayPage == i, () -> giveawayPage = page);
+        }
+        if (giveawayPage == 2) {
+            games(g, x, y, w);
+            return;
+        }
         if (giveawayPage == 1) {
             int col = (w - 12) / 4;
             for (int i = 0; i < 4; i++) {
@@ -280,10 +273,8 @@ final class MenuScreen extends Screen {
         }
         g.drawString(font, "Join word:", x, y + 77, Ui.TEXT);
         place(g, commandBox, x + 64, y + 74, w - 64, delta);
-        button(g, x, y + 92, half, "Time: " + Giveaway.MINUTES[Settings.giveawayTime] + " min", false, () -> {
-            Settings.giveawayTime = (Settings.giveawayTime + 1) % Giveaway.MINUTES.length;
-            Settings.save();
-        });
+        button(g, x, y + 92, half, "Time: " + Values.time(Settings.giveawaySeconds), false,
+                () -> askTime("Giveaway lasts", Settings.giveawaySeconds, 5, 86400, v -> Settings.giveawaySeconds = v));
         button(g, x + half + 4, y + 92, half, Giveaway.running ? "Cancel Giveaway" : "Start Giveaway",
                 Giveaway.running, () -> {
                     if (Giveaway.running) Giveaway.stop();
@@ -294,11 +285,119 @@ final class MenuScreen extends Screen {
         if (Giveaway.winner != null) {
             g.drawString(font, "Winner: " + Giveaway.winner, x, y + 126, Ui.GREEN);
             button(g, x, y + 140, half, "Reroll", false, Giveaway::pick);
+        } else if (!Giveaway.entries.isEmpty() && !Games.playing()) {
+            button(g, x, y + 126, half, "Quick Pick", false, Giveaway::pick);
+            button(g, x + half + 4, y + 126, half, "Play A Game", false, () -> giveawayPage = 2);
         }
     }
 
+    private void games(GuiGraphics g, int x, int y, int w) {
+        int col = (w - 12) / 4;
+        for (int i = 0; i < Games.NAMES.length; i++) {
+            int game = i;
+            int bx = x + (i % 4) * (col + 4), by = y + 23 + (i / 4) * 16;
+            button(g, bx, by, col, "    " + Games.NAMES[i], Games.game == i, () -> {
+                if (Games.play(game)) Minecraft.getInstance().setScreen(new CinemaScreen(this));
+            });
+            Icons.draw(g, i, bx + 5, by + 3, 1, 0xFFFFD23F);
+        }
+        int third = (w - 8) / 3;
+        button(g, x, y + 121, third, "Test Mode: " + onOff(Games.test), Games.test, () -> Games.test = !Games.test);
+        button(g, x + third + 4, y + 121, third, "Length: " + Values.time(Settings.gameSeconds), false,
+                () -> askTime("Each game lasts", Settings.gameSeconds, 3, 3600, v -> Settings.gameSeconds = v));
+        button(g, x + (third + 4) * 2, y + 121, third, "Blood: " + onOff(Settings.blood), Settings.blood, () -> {
+            Settings.blood = !Settings.blood;
+            Settings.save();
+        });
+        g.drawString(font, Games.test ? "Testing with 12 made-up players" : "Entries: " + Giveaway.entries.size(),
+                x, y + 142, Games.test ? Ui.GREEN : Ui.TEXT);
+        if (Games.game >= 0) {
+            button(g, x + w - 60, y + 138, 60, "Watch", false,
+                    () -> Minecraft.getInstance().setScreen(new CinemaScreen(this)));
+        } else if (Giveaway.running && !Games.test) {
+            button(g, x + w - 90, y + 138, 90, "Close Entries", false, Giveaway::close);
+        }
+    }
+
+    void ask(String title, String help, String start, java.util.function.Predicate<String> apply) {
+        Minecraft.getInstance().setScreen(new ValueScreen(this, title, help, start, apply));
+    }
+
+    private void askTime(String title, int now, int min, int max, java.util.function.IntConsumer set) {
+        ask(title, "e.g. 30s, 3m, 1m30s", Values.time(now), t -> {
+            Integer v = Values.seconds(t);
+            if (v != null) set.accept(Math.clamp(v, min, max));
+            return v != null;
+        });
+    }
+
+    void askNumber(String title, int now, int min, int max, java.util.function.IntConsumer set) {
+        ask(title, "A number from " + min + " to " + max, String.valueOf(now), t -> {
+            Integer v = Values.number(t);
+            if (v != null) set.accept(Math.clamp(v, min, max));
+            return v != null;
+        });
+    }
+
+    private static final int[] SWATCHES = {0xFF5555, 0x55FF55, 0xFFFF55, 0xFFAA00, 0x55FFFF,
+            0x5599FF, 0xAA55FF, 0xFF55FF, 0xFFFFFF, 0xAAAAAA};
+
+    private void chatColors(GuiGraphics g, int x, int y, int w) {
+        String me = Minecraft.getInstance().getUser().getName();
+        colorRow(g, x, y, w, "Player Names", new String[]{"", "Steve", ": gg, nice base!"}, 1,
+                Settings.nameColorOn, Settings.nameColor,
+                on -> Settings.nameColorOn = on, c -> Settings.nameColor = c);
+        colorRow(g, x, y + 60, w, "You Pay Someone", new String[]{"You paid Steve ", "$5M", ""}, 1,
+                Settings.sentColorOn, Settings.sentColor,
+                on -> Settings.sentColorOn = on, c -> Settings.sentColor = c);
+        colorRow(g, x, y + 120, w, "Someone Pays You", new String[]{"Steve paid you ", "$5M", ""}, 1,
+                Settings.gotColorOn, Settings.gotColor,
+                on -> Settings.gotColorOn = on, c -> Settings.gotColor = c);
+    }
+
+    /** A title with an on/off switch, a sample chat line, colour dots and a box for any hex colour. */
+    private void colorRow(GuiGraphics g, int x, int y, int w, String title, String[] sample, int painted,
+                          boolean on, int color, java.util.function.Consumer<Boolean> setOn,
+                          java.util.function.IntConsumer setColor) {
+        Ui.round(g, x, y, w, 56, Ui.CARD);
+        g.drawString(font, title, x + 6, y + 5, Ui.TEXT);
+        button(g, x + w - 40, y + 2, 36, onOff(on), on, () -> {
+            setOn.accept(!on);
+            Settings.save();
+        });
+        Ui.round(g, x + 4, y + 18, w - 8, 15, 0xC0000000);
+        int tx = x + 10;
+        for (int i = 0; i < sample.length; i++) {
+            int shade = i == painted && on ? 0xFF000000 | color : Ui.TEXT;
+            g.drawString(font, sample[i], tx, y + 22, shade);
+            tx += font.width(sample[i]);
+        }
+        int step = (w - 70) / SWATCHES.length, dot = Math.min(16, step - 3);
+        for (int i = 0; i < SWATCHES.length; i++) {
+            int choice = SWATCHES[i], sx = x + 6 + i * step, sy = y + 37;
+            Ui.round(g, sx, sy, dot, 15, 0xFF000000 | choice);
+            if (on && color == choice) {
+                Ui.outline(g, sx - 2, sy - 2, dot + 4, 19, Ui.TEXT);
+            }
+            hits.add(new Hit(sx, sy, dot, 15, () -> {
+                setColor.accept(choice);
+                setOn.accept(true);
+                Settings.save();
+            }));
+        }
+        String hex = String.format("#%06X", color);
+        button(g, x + w - 56, y + 38, 52, hex, false, () -> ask(title + " colour", "A hex colour, e.g. #3B82F6",
+                hex, t -> {
+                    String digits = t.replace("#", "");
+                    if (!digits.matches("[0-9a-fA-F]{6}")) return false;
+                    setColor.accept(Integer.parseInt(digits, 16));
+                    setOn.accept(true);
+                    return true;
+                }));
+    }
+
     private static void volume(int change) {
-        Settings.volume = Math.clamp(Settings.volume + change, 10, 100);
+        Settings.volume = Math.clamp(Settings.volume + change, 0, 100);
         Settings.save();
         Sounds.play();
     }
@@ -389,7 +488,11 @@ final class MenuScreen extends Screen {
         return true;
     }
 
-    private void button(GuiGraphics g, int x, int y, int w, String label, boolean on, Runnable action) {
+    void hit(int x, int y, int w, int h, Runnable action) {
+        hits.add(new Hit(x, y, w, h, action));
+    }
+
+    void button(GuiGraphics g, int x, int y, int w, String label, boolean on, Runnable action) {
         boolean hover = mouse[0] >= x && mouse[0] < x + w && mouse[1] >= y && mouse[1] < y + 14;
         Ui.round(g, x, y, w, 14, on ? Ui.PURPLE : hover ? Ui.PURPLE_HOVER : Ui.CARD);
         g.drawString(font, label, x + (w - font.width(label)) / 2, y + 3, Ui.TEXT, false);
@@ -427,11 +530,11 @@ final class MenuScreen extends Screen {
 
         button(g, x + 6, y + 24, 52, "Home", tab == 0, () -> tab = 0);
         button(g, x + 6, y + 40, 52, "Money", tab == 1, () -> tab = 1);
-        button(g, x + 6, y + 56, 52, "Settings", tab == 2, () -> tab = 2);
-        button(g, x + 6, y + 72, 52, "Design", tab == 3, () -> tab = 3);
+        button(g, x + 6, y + 56, 52, "Style", tab == 3, () -> tab = 3);
         button(g, x + 6, y + h - 20, 52, "Close", false, this::onClose);
 
-        button(g, x + 6, y + 88, 52, "Giveaway", tab == 4, () -> tab = 4);
+        button(g, x + 6, y + 72, 52, "Giveaway", tab == 4, () -> tab = 4);
+        button(g, x + 6, y + h - 36, 52, "Settings", tab == 2, () -> tab = 2); // always at the bottom
         for (EditBox box : List.of(twitchBox, youtubeBox, commandBox)) {
             box.visible = tab == 4 && giveawayPage == 0;
             if (!box.visible && getFocused() == box) setFocused(null);
@@ -470,38 +573,17 @@ final class MenuScreen extends Screen {
             return;
         }
         if (tab == 3) {
-            String[] pages = {"Layout", "Nature"};
-            int pw = (cw - 4) / 2;
-            for (int i = 0; i < 2; i++) {
-                int page = i;
-                button(g, cx + i * (pw + 4), y + 6, pw, pages[i], design == i, () -> design = page);
+            int text = 0;
+            for (String name : StylePages.TABS) text += font.width(name);
+            int pad = Math.max(2, (cw - text - 16) / StylePages.TABS.length);
+            int tx = cx;
+            for (int i = 0; i < StylePages.TABS.length; i++) {
+                int page = i, bw = font.width(StylePages.TABS[i]) + pad;
+                button(g, tx, y + 6, bw, StylePages.TABS[i], design == i, () -> design = page);
+                tx += bw + 2;
             }
-            if (design == 1) {
-                nature(g, cx, y + 26, cw);
-                return;
-            }
-            g.drawString(font, "Menu Size: " + Settings.menuScale + "%", cx, y + 74 + 20, Ui.TEXT);
-            int[] menuSizes = {50, 60, 70, 80, 90, 100, 110, 120};
-            int mw = (cw - 28) / menuSizes.length;
-            for (int i = 0; i < menuSizes.length; i++) {
-                int size = menuSizes[i];
-                button(g, cx + i * (mw + 4), y + 90 + 20, mw, size + "%", Settings.menuScale == size, () -> {
-                    Settings.menuScale = size;
-                    Settings.save();
-                });
-            }
-            button(g, cx, y + 48 + 20, cw, "Move Hud", false,
-                    () -> Minecraft.getInstance().setScreen(new HudScreen(this)));
-            g.drawString(font, "Hud Size: " + Settings.scale + "%", cx, y + 12 + 20, Ui.TEXT);
-            int[] sizes = {50, 60, 70, 80, 90, 100};
-            int bw = (cw - 20) / sizes.length;
-            for (int i = 0; i < sizes.length; i++) {
-                int size = sizes[i];
-                button(g, cx + i * (bw + 4), y + 28 + 20, bw, size + "%", Settings.scale == size, () -> {
-                    Settings.scale = size;
-                    Settings.save();
-                });
-            }
+            if (design == 3) chatColors(g, cx, y + 26, cw);
+            else StylePages.draw(this, g, design, cx, y + 26, cw);
             return;
         }
         if (tab == 2) {
@@ -509,9 +591,13 @@ final class MenuScreen extends Screen {
                 Settings.hud = !Settings.hud;
                 Settings.save();
             });
-            button(g, cx, y + 44, cw, "Move Hud", false,
+            button(g, cx, y + 44, cw, "Edit HUD", false,
                     () -> Minecraft.getInstance().setScreen(new HudScreen(this)));
             button(g, cx, y + 62, cw, "Reset Session", false, DonutProfit::resetSession);
+            button(g, cx, y + 80, cw, "Win Streak: " + Settings.streak, false,
+                    () -> askNumber("Win streak", Settings.streak, 0, 9_999_999, v -> Settings.streak = v));
+            button(g, cx, y + 98, cw, "Menu Size: " + Settings.menuScale + "%", false,
+                    () -> askNumber("Menu size %", Settings.menuScale, 40, 150, v -> Settings.menuScale = v));
             return;
         }
 
@@ -556,22 +642,20 @@ final class MenuScreen extends Screen {
 
         String footer = "Since " + DATE.format(Instant.ofEpochMilli(p.get(0).time()));
         if (mouseX >= gx && mouseX < gx + gw && mouseY >= gy && mouseY < gy + gh) {
-            int i = Math.max(0, Math.min(p.size() - 1, (mouseX - gx) * p.size() / Math.max(1, gw)));
+            int i = (int) Math.round((mouseX - gx) * (p.size() - 1.0) / Math.max(1, gw - 1));
+            i = Math.max(0, Math.min(p.size() - 1, i));
             double value = p.get(i).money();
             long time = p.get(i).time();
-            double range_ = max == min ? 2 : max - min;
-            double floor = max == min ? min - 1 : min;
-            int dotY = gy + gh - 1 - (int) Math.round((value - floor) / range_ * (gh - 2));
-            g.fill(mouseX, gy, mouseX + 1, gy + gh, Ui.PURPLE_HOVER);
-            Ui.round(g, mouseX - 2, dotY - 2, 5, 5, Ui.PURPLE);
-            label(g, Money.format(value), DATE.format(Instant.ofEpochMilli(time)), mouseX, dotY, gx, gy, gw, gh);
+            int dotX = Ui.graphX(p.size(), i, gx, gw), dotY = Ui.graphY(p, value, gy, gh);
+            g.fill(dotX, gy, dotX + 1, gy + gh, Ui.PURPLE_HOVER);
+            Ui.round(g, dotX - 2, dotY - 2, 5, 5, Ui.PURPLE);
+            label(g, Money.format(value), DATE.format(Instant.ofEpochMilli(time)), dotX, dotY, gx, gy, gw, gh);
             footer = Money.format(value)
                     + " On " + DATE.format(Instant.ofEpochMilli(time));
         }
         if (!(mouseX >= gx && mouseX < gx + gw && mouseY >= gy && mouseY < gy + gh)) {
             double latest = p.get(p.size() - 1).money();
-            double spread = max == min ? 2 : max - min, base = max == min ? min - 1 : min;
-            int endY = gy + gh - 1 - (int) Math.round((latest - base) / spread * (gh - 2));
+            int endY = Ui.graphY(p, latest, gy, gh);
             label(g, Money.format(latest), DATE.format(Instant.ofEpochMilli(p.get(p.size() - 1).time())),
                     gx + gw - 1, endY, gx, gy, gw, gh);
         }
