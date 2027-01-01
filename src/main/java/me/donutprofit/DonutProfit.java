@@ -72,6 +72,7 @@ public class DonutProfit implements ClientModInitializer {
             }
             track(mc);
             Nature.tick(mc);
+            EndSky.load();
             Giveaway.tick();
         });
 

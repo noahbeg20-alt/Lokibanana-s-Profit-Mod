@@ -13,7 +13,7 @@ final class Settings {
     static int menuScale = 100; // percent
     static int popupStyle = 4, popupAnim = 0, popupSeconds = 3;
     static double popupFrom = 0, soundFrom = 0;
-    static int giveawaySeconds = 300, gameSeconds = 10;
+    static int giveawaySeconds = 300, gameLength = 0; // 0: each game has its own
     static int sky = -1, weather = -1; // -1: leave the game as it is
     static String twitch = "", youtube = "", command = "!join";
     static int giveawayStyle = 0, giveawayCorner = 1;
@@ -75,7 +75,7 @@ final class Settings {
             youtube = p.getProperty("youtube", "");
             command = p.getProperty("command", "!join");
             giveawaySeconds = Math.clamp(Integer.parseInt(p.getProperty("giveawaySeconds", "300")), 5, 86400);
-            gameSeconds = Math.clamp(Integer.parseInt(p.getProperty("gameSeconds", "10")), 3, 3600);
+            gameLength = Math.clamp(Integer.parseInt(p.getProperty("gameLength", "0")), 0, 3600);
             giveawayStyle = Math.floorMod(Integer.parseInt(p.getProperty("giveawayStyle", "0")), 4);
             giveawayCorner = Math.floorMod(Integer.parseInt(p.getProperty("giveawayCorner", "1")), 5);
             blood = Boolean.parseBoolean(p.getProperty("blood", "true"));
@@ -133,7 +133,7 @@ final class Settings {
             p.setProperty("youtube", youtube);
             p.setProperty("command", command);
             p.setProperty("giveawaySeconds", String.valueOf(giveawaySeconds));
-            p.setProperty("gameSeconds", String.valueOf(gameSeconds));
+            p.setProperty("gameLength", String.valueOf(gameLength));
             p.setProperty("giveawayStyle", String.valueOf(giveawayStyle));
             p.setProperty("giveawayCorner", String.valueOf(giveawayCorner));
             p.setProperty("blood", String.valueOf(blood));

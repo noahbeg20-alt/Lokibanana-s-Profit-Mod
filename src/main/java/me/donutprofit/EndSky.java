@@ -9,6 +9,7 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
 
@@ -17,17 +18,32 @@ public final class EndSky {
     static final String[] NAMES = {"Black Hole", "Galaxy", "Nebula", "Supernova",
             "Planets", "Aurora", "Blood Moon", "Synthwave"};
     private static GpuBuffer cube;
+    private static final AbstractTexture[] PICTURES = new AbstractTexture[NAMES.length];
+
+    /**
+     * Called every tick. A picture can't be uploaded while the sky is being drawn (the game crashes),
+     * so the chosen one and the cube are made ready here, outside drawing.
+     */
+    static void load() {
+        int sky = Settings.endSky;
+        if (sky < 0) return;
+        if (cube == null) cube = build();
+        if (PICTURES[sky] == null) {
+            PICTURES[sky] = Minecraft.getInstance().getTextureManager().getTexture(
+                    Identifier.fromNamespaceAndPath("donutprofit", "textures/sky/end_" + sky + ".png"));
+        }
+    }
+
+    private static boolean ready() {
+        return Settings.endSky >= 0 && cube != null && PICTURES[Settings.endSky] != null;
+    }
 
     public static GpuBuffer buffer(GpuBuffer original) {
-        if (Settings.endSky < 0) return original;
-        if (cube == null) cube = build();
-        return cube;
+        return ready() ? cube : original;
     }
 
     public static GpuTextureView texture(GpuTextureView original) {
-        if (Settings.endSky < 0) return original;
-        return Minecraft.getInstance().getTextureManager().getTexture(Identifier.fromNamespaceAndPath(
-                "donutprofit", "textures/sky/end_" + Settings.endSky + ".png")).getTextureView();
+        return ready() ? PICTURES[Settings.endSky].getTextureView() : original;
     }
 
     /** The same cube the game uses, but with one picture per side instead of a repeated pattern. */
