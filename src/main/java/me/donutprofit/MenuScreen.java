@@ -1,0 +1,319 @@
+package me.donutprofit;
+
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.geom.ModelLayers;
+import net.minecraft.client.model.player.PlayerModel;
+import net.minecraft.world.entity.player.PlayerModelType;
+import net.minecraft.world.entity.player.PlayerSkin;
+import net.minecraft.network.chat.Component;
+
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+
+final class MenuScreen extends Screen {
+    private record Hit(int x, int y, int w, int h, Runnable action) {}
+
+    private static final DateTimeFormatter DATE =
+            DateTimeFormatter.ofPattern("d MMM HH:mm").withZone(ZoneId.systemDefault());
+    private final History history;
+    private final List<Hit> hits = new ArrayList<>();
+    private int tab, scroll; // tab: 0 Home, 1 Money, 2 Settings
+    private PlayerModel wide, slim;
+    private EditBox search;
+    private String query = "";
+    private boolean stats;
+    private final int[] mouse = new int[2];
+
+    MenuScreen(History history) {
+        super(Component.literal("Donut Profit"));
+        this.history = history;
+    }
+
+    @Override
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        // no blur or darkening, so the world shows through
+    }
+
+    @Override
+    protected void init() {
+        search = new EditBox(font, 0, 0, 100, 10, Component.literal("Search Player"));
+        search.setBordered(false);
+        search.setMaxLength(17);
+        search.setValue(query);
+        search.setHint(Component.literal("Search Player..."));
+        search.setResponder(text -> {
+            query = text;
+            scroll = 0;
+        });
+        search.visible = false;
+        addWidget(search); // drawn by hand, on top of the panel
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
+        if (event.button() == 0) {
+            for (Hit h : hits) {
+                if (event.x() >= h.x && event.x() < h.x + h.w && event.y() >= h.y && event.y() < h.y + h.h) {
+                    h.action.run();
+                    return true;
+                }
+            }
+        }
+        return super.mouseClicked(event, doubled);
+    }
+
+    /** The player's own skin, turning slowly, with their name above. */
+    private void skin(GuiGraphics g, int x, int y, int w, int h) {
+        Minecraft mc = Minecraft.getInstance();
+        Ui.round(g, x, y, w, h, Ui.CARD);
+        g.drawCenteredString(font, mc.getUser().getName(), x + w / 2, y + 7, Ui.TEXT);
+        if (mc.player == null) return;
+        if (wide == null) {
+            wide = new PlayerModel(mc.getEntityModels().bakeLayer(ModelLayers.PLAYER), false);
+            slim = new PlayerModel(mc.getEntityModels().bakeLayer(ModelLayers.PLAYER_SLIM), true);
+        }
+        PlayerSkin skin = mc.player.getSkin();
+        int top = y + 22, bottom = y + h - 6;
+        float scale = 0.97F * Math.min(bottom - top, w * 2) / 2.125F;
+        float spin = (System.currentTimeMillis() % 7200) / 20F;
+        g.submitSkinRenderState(skin.model() == PlayerModelType.SLIM ? slim : wide,
+                skin.body().texturePath(), scale, -5F, spin, -1.0625F, x, top, x + w, bottom);
+    }
+
+    /** One row per player: what they paid you, what you paid them, and the difference. */
+    private void money(GuiGraphics g, int x, int y, int w, int h) {
+        List<Payments.Person> people = DonutProfit.payments(Minecraft.getInstance()).ranked();
+        String wanted = query.trim().toLowerCase(java.util.Locale.ROOT);
+        people.removeIf(p -> !p.name.toLowerCase(java.util.Locale.ROOT).contains(wanted));
+        int c1 = x + w * 55 / 100, c2 = x + w * 77 / 100, right = x + w - 6;
+        g.drawString(font, "Player", x + 6, y + 4, Ui.DIM);
+        column(g, "Got", c1, y + 4, Ui.DIM);
+        column(g, "Paid", c2, y + 4, Ui.DIM);
+        column(g, "Total", right, y + 4, Ui.DIM);
+        if (people.isEmpty()) {
+            g.drawString(font, wanted.isEmpty() ? "No Payments Yet." : "No Player Found.", x + 6, y + 22, Ui.TEXT);
+            return;
+        }
+        int rows = Math.max(1, Math.min(10, (h - 14) / 14)); // 10 at a time
+        scroll = Math.max(0, Math.min(scroll, people.size() - rows));
+        for (int i = 0; i < rows && scroll + i < people.size(); i++) {
+            Payments.Person p = people.get(scroll + i);
+            int ry = y + 14 + i * 14;
+            Ui.round(g, x, ry, w, 13, Ui.CARD);
+            g.drawString(font, p.name, x + 6, ry + 3, Ui.TEXT);
+            column(g, Money.format(p.got), c1, ry + 3, Ui.GREEN);
+            column(g, Money.format(p.sent), c2, ry + 3, Ui.RED);
+            column(g, Ui.signed(p.net()), right, ry + 3, p.net() < 0 ? Ui.RED : Ui.GREEN);
+        }
+    }
+
+    private void stats(GuiGraphics g, int x, int y, int w) {
+        Payments payments = DonutProfit.payments(Minecraft.getInstance());
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate now = LocalDate.now();
+        double[] days = new double[14];
+        double today = 0, week = 0, in = 0, out = 0, biggest = 0;
+        for (Payments.Event e : payments.events) {
+            double v = e.amount();
+            if (v >= 0) in += v;
+            else out -= v;
+            biggest = Math.max(biggest, Math.abs(v));
+            long ago = now.toEpochDay() - Instant.ofEpochMilli(e.time()).atZone(zone).toLocalDate().toEpochDay();
+            if (ago == 0) today += v;
+            if (ago >= 0 && ago < 7) week += v;
+            if (ago >= 0 && ago < 14) days[13 - (int) ago] += v;
+        }
+        int count = payments.events.size();
+        String[] labels = {"Today", "Last 7 Days", "Total In", "Total Out", "Biggest", "Average", "Payments", "Players"};
+        String[] values = {Ui.signed(today), Ui.signed(week), "+" + Money.format(in), "-" + Money.format(out),
+                Money.format(biggest), Money.format(count == 0 ? 0 : (in + out) / count),
+                String.valueOf(count), String.valueOf(payments.ranked().size())};
+        int[] colors = {today < 0 ? Ui.RED : Ui.GREEN, week < 0 ? Ui.RED : Ui.GREEN, Ui.GREEN, Ui.RED,
+                Ui.TEXT, Ui.TEXT, Ui.TEXT, Ui.TEXT};
+        int cw = (w - 9) / 4;
+        for (int i = 0; i < 8; i++) {
+            Ui.card(g, font, x + (i % 4) * (cw + 3), y + (i / 4) * 31, cw, labels[i], values[i], colors[i]);
+        }
+
+        int top = y + 63;
+        Ui.round(g, x, top, w, 70, Ui.CARD);
+        g.drawString(font, "Last 14 Days", x + 6, top + 4, Ui.TEXT);
+        double most = 1;
+        for (double d : days) most = Math.max(most, Math.abs(d));
+        int zero = top + 36, slot = (w - 8) / 14;
+        for (int i = 0; i < 14; i++) {
+            int bx = x + 4 + i * slot;
+            int size = (int) Math.round(Math.abs(days[i]) / most * 20);
+            if (days[i] > 0) g.fill(bx + 3, zero - Math.max(1, size), bx + slot - 3, zero, Ui.GREEN);
+            else if (days[i] < 0) g.fill(bx + 3, zero, bx + slot - 3, zero + Math.max(1, size), Ui.RED);
+            else g.fill(bx + 3, zero, bx + slot - 3, zero + 1, 0x60FFFFFF);
+            g.drawCenteredString(font, String.valueOf(now.minusDays(13 - i).getDayOfMonth()),
+                    bx + slot / 2, top + 59, Ui.DIM);
+        }
+
+        g.drawString(font, "Best Payers", x + 2, top + 74, Ui.TEXT);
+        List<Payments.Person> best = payments.ranked();
+        best.sort((a, b) -> Double.compare(b.got, a.got));
+        for (int i = 0; i < Math.min(3, best.size()); i++) {
+            int ry = top + 85 + i * 11;
+            g.drawString(font, (i + 1) + ". " + best.get(i).name, x + 2, ry, Ui.DIM);
+            column(g, Money.format(best.get(i).got), x + w - 4, ry, Ui.GREEN);
+        }
+    }
+
+    private void column(GuiGraphics g, String text, int right, int y, int color) {
+        g.drawString(font, text, right - font.width(text), y, color);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (tab == 1 && !stats) scroll -= (int) Math.signum(scrollY);
+        return true;
+    }
+
+    private void button(GuiGraphics g, int x, int y, int w, String label, boolean on, Runnable action) {
+        boolean hover = mouse[0] >= x && mouse[0] < x + w && mouse[1] >= y && mouse[1] < y + 18;
+        Ui.round(g, x, y, w, 18, on ? Ui.PURPLE : hover ? Ui.PURPLE_HOVER : Ui.CARD);
+        g.drawString(font, label, x + (w - font.width(label)) / 2, y + 5, Ui.TEXT, false);
+        hits.add(new Hit(x, y, w, 18, action));
+    }
+
+    @Override
+    public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        super.render(g, mouseX, mouseY, delta);
+        hits.clear();
+        search.visible = tab == 1 && !stats;
+        if (!search.visible && getFocused() == search) setFocused(null);
+        mouse[0] = mouseX;
+        mouse[1] = mouseY;
+        int w = Math.min(420, width - 8), h = Math.min(220, height - 8);
+        int x = (width - w) / 2, y = (height - h) / 2;
+        Ui.round(g, x, y, w, h, Ui.PANEL);
+        g.drawString(font, "Donut Profit", x + 8, y + 8, Ui.TEXT);
+
+        button(g, x + 6, y + 26, 62, "Home", tab == 0, () -> tab = 0);
+        button(g, x + 6, y + 48, 62, "Money", tab == 1, () -> tab = 1);
+        button(g, x + 6, y + 70, 62, "Settings", tab == 2, () -> tab = 2);
+        button(g, x + 6, y + h - 24, 62, "Close", false, this::onClose);
+
+        int cx = x + 76, cw = w - 82;
+        if (tab == 1) {
+            int half_ = (cw - 4) / 2;
+            button(g, cx, y + 6, half_, "Payments", !stats, () -> stats = false);
+            button(g, cx + half_ + 4, y + 6, half_, "Stats", stats, () -> stats = true);
+            if (stats) {
+                stats(g, cx, y + 28, cw);
+                return;
+            }
+            Ui.round(g, cx, y + 28, cw, 18, Ui.CARD);
+            search.setX(cx + 6);
+            search.setY(y + 33);
+            search.setWidth(cw - 12);
+            search.render(g, mouseX, mouseY, delta);
+            money(g, cx, y + 48, cw, h - 52);
+            return;
+        }
+        if (tab == 2) {
+            button(g, cx, y + 26, cw, "Money Hud: " + onOff(Settings.hud), false, () -> {
+                Settings.hud = !Settings.hud;
+                Settings.save();
+            });
+            button(g, cx, y + 48, cw, "Hud Graph: " + onOff(Settings.hudGraph), false, () -> {
+                Settings.hudGraph = !Settings.hudGraph;
+                Settings.save();
+            });
+            button(g, cx, y + 70, cw, "Move Hud (Corner " + (Settings.corner + 1) + " Of 4)", false, () -> {
+                Settings.corner = (Settings.corner + 1) % 4;
+                Settings.save();
+            });
+            button(g, cx, y + 92, cw, "Reset Session", false, DonutProfit::resetSession);
+            return;
+        }
+
+        List<History.Point> p = history.points;
+        Double now = DonutProfit.current != null ? DonutProfit.current
+                : p.isEmpty() ? null : p.get(p.size() - 1).money();
+        double session = DonutProfit.sessionProfit();
+        long ms = System.currentTimeMillis() - DonutProfit.sessionTime;
+        String perHour = DonutProfit.sessionStart == null || ms < 60_000 ? "-" : Ui.signed(session * 3_600_000 / ms);
+
+        // the box ends just under the skin, with the reset button below it
+        int skinH = Math.min(148, h - 34);
+        skin(g, cx, y + 6, 84, skinH);
+        button(g, cx, y + 10 + skinH, 84, "Reset Session", false, DonutProfit::resetSession);
+        cx += 88;
+        cw -= 88;
+        int half = (cw - 4) / 2;
+        Ui.card(g, font, cx, y + 6, half, "This Session", Ui.signed(session), session < 0 ? Ui.RED : Ui.GREEN);
+        Ui.card(g, font, cx + half + 4, y + 6, half, "Balance", now == null ? "-" : Money.format(now), Ui.TEXT);
+        double today = today(p, now);
+        Ui.card(g, font, cx, y + 38, half, "Today", Ui.signed(today), today < 0 ? Ui.RED : Ui.GREEN);
+        Ui.card(g, font, cx + half + 4, y + 38, half, "Per Hour", perHour,
+                perHour.startsWith("-$") ? Ui.RED : Ui.GREEN);
+
+        int top = y + 70, bottom = y + h - 6;
+        Ui.round(g, cx, top, cw, bottom - top, Ui.CARD);
+        g.drawString(font, "All-Time Money", cx + 6, top + 5, Ui.TEXT);
+        if (p.isEmpty()) {
+            g.drawString(font, "No Data Yet. Join DonutSMP.", cx + 6, top + 20, Ui.DIM);
+            return;
+        }
+        double min = p.get(0).money(), max = min;
+        for (History.Point q : p) {
+            min = Math.min(min, q.money());
+            max = Math.max(max, q.money());
+        }
+        String range = Money.format(min) + " to " + Money.format(max);
+        g.drawString(font, range, cx + cw - 6 - font.width(range), top + 5, Ui.DIM);
+        int gx = cx + 6, gy = top + 18, gw = cw - 12, gh = bottom - gy - 14;
+        Ui.graph(g, p, gx, gy, gw, gh);
+
+        String footer = "Since " + DATE.format(Instant.ofEpochMilli(p.get(0).time()));
+        if (mouseX >= gx && mouseX < gx + gw && mouseY >= gy && mouseY < gy + gh) {
+            // Read the line exactly where the mouse is, not just at recorded points.
+            double pos = (double) (mouseX - gx) * (p.size() - 1) / Math.max(1, gw - 1);
+            int i = Math.min((int) pos, p.size() - 1), j = Math.min(i + 1, p.size() - 1);
+            double f = pos - i;
+            double value = p.get(i).money() + (p.get(j).money() - p.get(i).money()) * f;
+            long time = p.get(i).time() + (long) ((p.get(j).time() - p.get(i).time()) * f);
+            double range_ = max == min ? 2 : max - min;
+            double floor = max == min ? min - 1 : min;
+            int dotY = gy + gh - 1 - (int) Math.round((value - floor) / range_ * (gh - 2));
+            g.fill(mouseX, gy, mouseX + 1, gy + gh, Ui.PURPLE_HOVER);
+            Ui.round(g, mouseX - 2, dotY - 2, 5, 5, Ui.PURPLE);
+            footer = (f > 0.001 && i != j ? "About " : "") + Money.format(value)
+                    + " On " + DATE.format(Instant.ofEpochMilli(time));
+        }
+        g.drawString(font, footer, gx, bottom - 11, Ui.DIM);
+    }
+
+    private static String onOff(boolean b) {
+        return b ? "On" : "Off";
+    }
+
+    /** Change since the last reading before midnight, or since today's first reading. */
+    private static double today(List<History.Point> p, Double now) {
+        if (now == null || p.isEmpty()) return 0;
+        long midnight = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        double base = p.get(0).money();
+        for (History.Point q : p) {
+            if (q.time() < midnight) base = q.money();
+            else {
+                if (p.get(0).time() >= midnight) base = p.get(0).money();
+                break;
+            }
+        }
+        return now - base;
+    }
+}
