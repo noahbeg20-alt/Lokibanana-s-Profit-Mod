@@ -2,11 +2,23 @@ package me.donutprofit;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.model.player.PlayerModel;
+import net.minecraft.resources.Identifier;
 
 import java.util.List;
 
 /** Drawing shared by the HUD and the menu. */
 final class Ui {
+    /** Zoom of the screen being drawn: screen = offset + drawn * zoom. */
+    static float zoom = 1F, offsetX, offsetY;
+
+    static void skin(GuiGraphics g, PlayerModel model, Identifier texture, float scale, float spin,
+                     int x0, int y0, int x1, int y1) {
+        g.submitSkinRenderState(model, texture, scale * zoom, -5F, spin, -1.0625F,
+                Math.round(offsetX + x0 * zoom), Math.round(offsetY + y0 * zoom),
+                Math.round(offsetX + x1 * zoom), Math.round(offsetY + y1 * zoom));
+    }
+
     static final int PANEL = 0x80101412, CARD = 0x60303634, TEXT = 0xFFFFFFFF,
             DIM = 0xFFAAAAAA, GREEN = 0xFF55FF88, RED = 0xFFFF5555,
             PURPLE = 0xE08B5CF6, PURPLE_HOVER = 0x908B5CF6;

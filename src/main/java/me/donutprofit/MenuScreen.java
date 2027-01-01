@@ -5,6 +5,9 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.world.entity.player.PlayerModelType;
@@ -61,10 +64,15 @@ final class MenuScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
+    public boolean mouseClicked(MouseButtonEvent raw, boolean doubled) {
+        double zoom = Settings.menuScale / 100.0;
+        MouseButtonEvent event = new MouseButtonEvent((raw.x() - width * (1 - zoom) / 2) / zoom,
+                (raw.y() - height * (1 - zoom) / 2) / zoom, raw.buttonInfo());
         if (event.button() == 0) {
             for (Hit h : hits) {
                 if (event.x() >= h.x && event.x() < h.x + h.w && event.y() >= h.y && event.y() < h.y + h.h) {
+                    Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(
+                            SoundEvent.createVariableRangeEvent(Identifier.withDefaultNamespace("ui.button.click")), 1F));
                     h.action.run();
                     return true;
                 }
@@ -87,8 +95,8 @@ final class MenuScreen extends Screen {
         int top = y + 22, bottom = y + h - 6;
         float scale = 0.97F * Math.min(bottom - top, w * 2) / 2.125F;
         float spin = (System.currentTimeMillis() % 7200) / 20F;
-        g.submitSkinRenderState(skin.model() == PlayerModelType.SLIM ? slim : wide,
-                skin.body().texturePath(), scale, -5F, spin, -1.0625F, x, top, x + w, bottom);
+        Ui.skin(g, skin.model() == PlayerModelType.SLIM ? slim : wide,
+                skin.body().texturePath(), scale, spin, x, top, x + w, bottom);
     }
 
     /** One row per player: what they paid you, what you paid them, and the difference. */
@@ -275,12 +283,27 @@ final class MenuScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
         super.render(g, mouseX, mouseY, delta);
+        float zoom = Settings.menuScale / 100F;
+        Ui.zoom = zoom;
+        Ui.offsetX = width * (1 - zoom) / 2;
+        Ui.offsetY = height * (1 - zoom) / 2;
+        g.pose().pushMatrix();
+        g.pose().translate(Ui.offsetX, Ui.offsetY);
+        g.pose().scale(zoom, zoom);
+        drawMenu(g, Math.round((mouseX - Ui.offsetX) / zoom), Math.round((mouseY - Ui.offsetY) / zoom), delta);
+        g.pose().popMatrix();
+        Ui.zoom = 1F;
+        Ui.offsetX = Ui.offsetY = 0F;
+    }
+
+    private void drawMenu(GuiGraphics g, int mouseX, int mouseY, float delta) {
         hits.clear();
         search.visible = tab == 1 && sub == 0;
         if (!search.visible && getFocused() == search) setFocused(null);
         mouse[0] = mouseX;
         mouse[1] = mouseY;
-        int w = Math.min(420, width - 8), h = Math.min(220, height - 8);
+        int w = Math.min(420, (int) (width * 100F / Settings.menuScale) - 8),
+                h = Math.min(220, (int) (height * 100F / Settings.menuScale) - 8);
         int x = (width - w) / 2, y = (height - h) / 2;
         Ui.round(g, x, y, w, h, Ui.PANEL);
         g.drawString(font, "Donut Profit", x + 8, y + 8, Ui.TEXT);
@@ -320,6 +343,16 @@ final class MenuScreen extends Screen {
             return;
         }
         if (tab == 3) {
+            g.drawString(font, "Menu Size: " + Settings.menuScale + "%", cx, y + 74, Ui.TEXT);
+            int[] menuSizes = {50, 60, 70, 80, 90, 100, 110, 120};
+            int mw = (cw - 28) / menuSizes.length;
+            for (int i = 0; i < menuSizes.length; i++) {
+                int size = menuSizes[i];
+                button(g, cx + i * (mw + 4), y + 90, mw, size + "%", Settings.menuScale == size, () -> {
+                    Settings.menuScale = size;
+                    Settings.save();
+                });
+            }
             button(g, cx, y + 48, cw, "Move Hud", false,
                     () -> Minecraft.getInstance().setScreen(new HudScreen(this)));
             g.drawString(font, "Hud Size: " + Settings.scale + "%", cx, y + 12, Ui.TEXT);

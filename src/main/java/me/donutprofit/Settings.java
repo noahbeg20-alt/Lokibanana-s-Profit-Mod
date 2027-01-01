@@ -10,6 +10,7 @@ final class Settings {
     static boolean hud = true, hudGraph = true, popups = true, popupClear = false;
     static boolean sound = true;
     static int soundChoice = 0, soundMin = 0, volume = 80;
+    static int menuScale = 100; // percent
     static int popupMin = 0, popupStyle = 4, popupAnim = 0, popupSecs = 1;
     static float posX = 1F, posY = 0F; // 0 to 1 across the screen; top right
     static int streak = 0, scale = 100; // scale: HUD size in percent
@@ -33,6 +34,7 @@ final class Settings {
             soundChoice = Math.floorMod(Integer.parseInt(p.getProperty("soundChoice", "0")), 20);
             soundMin = Math.floorMod(Integer.parseInt(p.getProperty("soundMin", "0")), 8);
             volume = Math.clamp(Integer.parseInt(p.getProperty("volume", "80")), 10, 100);
+            menuScale = Math.clamp(Integer.parseInt(p.getProperty("menuScale", "100")), 50, 120);
             popupClear = Boolean.parseBoolean(p.getProperty("popupClear", "false"));
             popupMin = Math.floorMod(Integer.parseInt(p.getProperty("popupMin", "0")), 6);
             popupStyle = Math.floorMod(Integer.parseInt(p.getProperty("popupStyle", "4")), 9);
@@ -62,6 +64,7 @@ final class Settings {
             p.setProperty("soundChoice", String.valueOf(soundChoice));
             p.setProperty("soundMin", String.valueOf(soundMin));
             p.setProperty("volume", String.valueOf(volume));
+            p.setProperty("menuScale", String.valueOf(menuScale));
             p.store(out, "Donut Profit");
         } catch (IOException e) {
             e.printStackTrace();

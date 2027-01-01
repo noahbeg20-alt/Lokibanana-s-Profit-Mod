@@ -85,8 +85,8 @@ final class Popups {
                 slim = new PlayerModel(mc.getEntityModels().bakeLayer(ModelLayers.PLAYER_SLIM), true);
             }
             float spin = (System.currentTimeMillis() % 3600) / 10F;
-            g.submitSkinRenderState(skin.model() == PlayerModelType.SLIM ? slim : wide,
-                    skin.body().texturePath(), 18F, -5F, spin, -1.0625F, x + 2, y + 2, x + 34, y + 42);
+            Ui.skin(g, skin.model() == PlayerModelType.SLIM ? slim : wide,
+                    skin.body().texturePath(), 18F, spin, x + 2, y + 2, x + 34, y + 42);
             g.drawString(font, top, x + 38, y + 11, Ui.TEXT);
             g.drawString(font, money, x + 38, y + 24, Ui.GREEN);
             return;
