@@ -10,6 +10,17 @@ final class StreakCard {
     private static final String[] NAMES = {"", "ON FIRE", "RAMPAGE", "GODLIKE"};
     // outer flame, inner flame, core: grey at zero, yellow from the first win (flames and a title start at 4)
     private static final int[] COLD = {0x666A75, 0x8A8F9C, 0xB9BECA}, YELLOW = {0xC98A00, 0xFFD400, 0xFFF08A};
+    // above 5 each win moves on to the next of these
+    private static final int[][] CYCLE = {
+            {0xB80030, 0xFF2D55, 0xFF9AAE}, {0x0077CC, 0x00CFFF, 0xB0F0FF}, {0x6A12C8, 0xC038FF, 0xE8B4FF},
+            {0x128A2E, 0x3CFF6A, 0xC0FFD0}, {0xC41A8A, 0xFF4FD8, 0xFFC0F0}, {0xC85000, 0xFF8A1E, 0xFFD8A0},
+            {0x1A3CC8, 0x4A7CFF, 0xBCD0FF}, {0x008A7A, 0x1EFFD8, 0xC0FFF4}};
+
+    private static int[] heat() {
+        int streak = Settings.streak;
+        return streak > 5 ? CYCLE[(streak - 6) % CYCLE.length] : streak > 0 ? YELLOW : COLD;
+    }
+
     private static final int SPIKY = 0, IMPACT = 2; // places in LyricStyle.FONTS
     private static int last = -1;
     private static long wonAt;
@@ -27,7 +38,7 @@ final class StreakCard {
 
     /** The colour of the card's rim and glow. */
     static int color() {
-        return (Settings.streak > 0 ? YELLOW : COLD)[1];
+        return heat()[1];
     }
 
     /** True for two seconds after the streak goes up, so the card stays on this side. */
@@ -40,7 +51,7 @@ final class StreakCard {
     static void draw(GuiGraphics g, Minecraft mc, int w, double profit) {
         long time = System.currentTimeMillis();
         int t = tier();
-        int[] heat = Settings.streak > 0 ? YELLOW : COLD;
+        int[] heat = heat();
         double won = Math.max(0, 1 - (time - wonAt) / 500.0); // 1 the moment of a win, fading out
         if (t == 0) won = 0;
 
@@ -48,12 +59,12 @@ final class StreakCard {
         if (t > 0) {
             int tall = 14 + t * 3 + (int) (won * 12);
             for (int layer = 0; layer < 3; layer++) {
-                for (int x = 5; x < w - 5; x += 2) {
+                for (int x = 5; x < w - 5; x += 4) {
                     double wave = Math.sin(x * 0.23 + time / (130.0 - layer * 20)) * 0.3
                             + Math.sin(x * 0.61 - time / 90.0 + layer * 2) * 0.25 + 0.55;
                     double near = Math.max(0.25, 1 - Math.abs(x - 28) / (double) w); // biggest under the number
                     int high = (int) (tall * wave * near * (1 - layer * 0.28));
-                    if (high > 0) g.fill(x, 50 - high, x + 2, 50, (0x50 + layer * 0x28) << 24 | heat[layer]);
+                    if (high > 0) g.fill(x, 50 - high, Math.min(x + 4, w - 5), 50, (0x50 + layer * 0x28) << 24 | heat[layer]);
                 }
             }
             for (int i = 0; i < 10 + t * 3; i++) { // embers floating off

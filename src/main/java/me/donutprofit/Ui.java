@@ -31,9 +31,28 @@ final class Ui {
         shape(g, x, y, w, h, Math.min(RADIUS, Math.min(w, h) / 2.0), 0, color);
     }
 
+    static void round(GuiGraphics g, int x, int y, int w, int h, int radius, int color) {
+        shape(g, x, y, w, h, Math.min(radius, Math.min(w, h) / 2.0), 0, color);
+    }
+
     /** A thin border that follows the corners of round(). */
     static void outline(GuiGraphics g, int x, int y, int w, int h, int color) {
         outline(g, x, y, w, h, RADIUS, color);
+    }
+
+    /** A 2-wide ring with cut corners, made of just eight rectangles. */
+    static void ring(GuiGraphics g, int x, int y, int w, int h, int cut, int color) {
+        g.fill(x + cut, y, x + w - cut, y + 2, color);
+        g.fill(x + cut, y + h - 2, x + w - cut, y + h, color);
+        g.fill(x, y + cut, x + 2, y + h - cut, color);
+        g.fill(x + w - 2, y + cut, x + w, y + h - cut, color);
+        int half = cut / 2; // one step across each corner
+        for (int right = 0; right < 2; right++) {
+            for (int low = 0; low < 2; low++) {
+                int cx = right == 0 ? x + half - 1 : x + w - half - 1, cy = low == 0 ? y + half - 1 : y + h - half - 1;
+                g.fill(cx, cy, cx + 2, cy + 2, color);
+            }
+        }
     }
 
     static void outline(GuiGraphics g, int x, int y, int w, int h, int radius, int color) {
@@ -45,7 +64,8 @@ final class Ui {
      * border 0 fills the shape; otherwise only a ring that many GUI pixels wide is drawn.
      */
     private static void shape(GuiGraphics g, int x, int y, int w, int h, double radius, int border, int color) {
-        float guiScale = Math.max(1F, (float) Minecraft.getInstance().getWindow().getGuiScale());
+        // finer than 2 can't really be seen and costs a lot of drawing
+        float guiScale = Math.min(2F, Math.max(1F, (float) Minecraft.getInstance().getWindow().getGuiScale()));
         // how many screen pixels one unit covers here, including any menu or HUD zoom
         float kx = guiScale * Math.max(0.02F, Math.abs(g.pose().m00()));
         float ky = guiScale * Math.max(0.02F, Math.abs(g.pose().m11()));
@@ -103,6 +123,11 @@ final class Ui {
         if (to > last) g.fill(last, top, last + 1, bottom, (int) (alpha * (to - last)) << 24 | rgb);
     }
 
+    /** A balance the way the graph writes it: +26.6B. */
+    static String plus(double v) {
+        return (v < 0 ? "" : "+") + Money.format(v).replace("$", "");
+    }
+
     static String signed(double v) {
         return (v > 0 ? "+" : "") + Money.format(v);
     }
@@ -131,19 +156,17 @@ final class Ui {
         return y + h - 1 - (int) Math.round((value - min + pad) / (max - min + pad * 2) * (h - 1));
     }
 
-    /** The balance at a point along the graph (0 to n-1): flat, then a quick rounded step to the next. */
+    /** The balance at a point along the graph (0 to n): flat, then straight to the next. */
     static double valueAt(List<History.Point> p, double at) {
-        int n = p.size(), a = Math.max(0, Math.min(n - 1, (int) at)), b = Math.min(n - 1, a + 1);
-        double f = Math.max(0, Math.min(1, (at - a - 0.65) / 0.35)), ease = f * f * (3 - 2 * f);
-        return p.get(a).money() + (p.get(b).money() - p.get(a).money()) * ease;
+        return p.get(Math.max(0, Math.min(p.size() - 1, (int) at))).money();
     }
 
-    /** A smooth curve through the balances, drawn in real screen pixels so it isn't blocky. */
+    /** The balance, flat between payments, drawn in real screen pixels so it isn't blocky. */
     static void graph(GuiGraphics g, List<History.Point> p, int x, int y, int w, int h) {
         if (p.isEmpty()) return;
         float k = Math.max(1F, (float) Minecraft.getInstance().getWindow().getGuiScale());
         int pw = Math.round(w * k), ph = Math.round(h * k), n = p.size();
-        int thick = Math.max(2, Math.round(k * 1.25F));
+        int thick = Math.max(1, Math.round(k * 0.8F)); // thin and crisp
         g.pose().pushMatrix();
         g.pose().translate(x, y);
         g.pose().scale(1F / k, 1F / k);
@@ -154,27 +177,54 @@ final class Ui {
         }
         if (max == min) { max += 1; min -= 1; }
         double pad = (max - min) * 0.12, low = min - pad, span = max - min + pad * 2;
-        int previous = -1, done = 0;
+        // each change is quick, slightly slanted rather than a square corner: this is how wide one is, in entries
+        double bend = Math.min(0.8, 3 * k * n / Math.max(1, pw - 1));
+        int[] line = new int[pw];
         for (int i = 0; i < pw; i++) {
-            double at = i * (n - 1.0) / Math.max(1, pw - 1);
-            int a = Math.min(n - 1, (int) at);
+            double at = i * (double) n / Math.max(1, pw - 1);
+            int edge = (int) Math.round(at); // the change this column is nearest to
             double value = valueAt(p, at);
-            int py = (int) Math.round((1 - (value - low) / span) * (ph - thick));
-            int top = py, bottom = py;
+            if (edge >= 1 && edge < n && Math.abs(at - edge) < bend / 2) {
+                double t = (at - edge) / bend + 0.5;
+                double before = p.get(edge - 1).money();
+                value = before + (p.get(edge).money() - before) * t;
+            }
+            line[i] = (int) Math.round((1 - (value - low) / span) * (ph - thick));
+        }
+        int done = 0, reach = thick / 2;
+        int runFrom = 0, runY = 0, runTop = 0, runBottom = 0; // columns that look the same are drawn as one
+        for (int i = 0; i < pw; i++) {
+            int py = line[i], top = py, bottom = py;
+            // looking a little to each side keeps the line as thick where it is steep
+            for (int j = Math.max(0, i - reach); j <= Math.min(pw - 1, i + reach); j++) {
+                int mid = (line[j] + py) / 2;
+                top = Math.min(top, mid);
+                bottom = Math.max(bottom, mid);
+            }
+            int a = Math.min(n - 1, (int) (i * (double) n / Math.max(1, pw - 1)));
             for (; done <= a; done++) { // keep peaks when many entries share a column
                 if (n <= pw) continue;
                 int other = (int) Math.round((1 - (p.get(done).money() - low) / span) * (ph - thick));
                 top = Math.min(top, other);
                 bottom = Math.max(bottom, other);
             }
-            if (previous >= 0) { // join up with the column before
-                top = Math.min(top, previous);
-                bottom = Math.max(bottom, previous);
+            if (i == 0) {
+                runY = py;
+                runTop = top;
+                runBottom = bottom;
+            } else if (py != runY || top != runTop || bottom != runBottom) {
+                run(g, runFrom, i, runTop, runBottom + thick);
+                runFrom = i;
+                runY = py;
+                runTop = top;
+                runBottom = bottom;
             }
-            g.fillGradient(i, py, i + 1, ph, 0x7055FF88, 0x0055FF88);
-            g.fill(i, top, i + 1, bottom + thick, GREEN);
-            previous = py;
         }
+        run(g, runFrom, pw, runTop, runBottom + thick);
         g.pose().popMatrix();
+    }
+
+    private static void run(GuiGraphics g, int from, int to, int top, int bottom) {
+        g.fill(from, top, to, bottom, TEXT);
     }
 }

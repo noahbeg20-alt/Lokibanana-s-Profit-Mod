@@ -76,12 +76,12 @@ final class ArenaSurvival {
         double pull = attacking ? 0.12 * Math.sin(t * Math.PI) : 0;
         double shake = attacking && shakes() && t > HIT && t < 0.8 ? (0.8 - t) / (0.8 - HIT) * 5 : 0;
         double wide = game == 12 ? 0.9 : game == 13 || game == 17 || game == 19 ? 1.0 : 1.08;
-        camera(Math.sin(p * 5.5) * 0.36, 0.52, wide * 0.9 * (1 + pull), aimX * pull + Math.sin(now / 17.0) * shake,
-                14 + lift * 0.5 + Math.cos(now / 13.0) * shake, aimZ * pull,
+        camera(Math.sin(p * 5.5) * 0.36, 0.52, wide * 0.62 * (1 + pull), aimX * pull + Math.sin(now / 17.0) * shake,
+                26 + lift * 0.5 + Math.cos(now / 13.0) * shake, aimZ * pull,
                 ax[winner], lift, az[winner]);
 
         backdrop();
-        ground(close);
+        Scenery.draw(s, game, close, now);
         severed();
 
         for (int i = 0; i < n; i++) {
@@ -101,14 +101,18 @@ final class ArenaSurvival {
                 splat(i, px, py + 14, pz);
                 continue;
             }
-            if (game != 16 && game != 12) shadowAt(px, pz, 10 * size, 0x50000000);
-            if (game == 12) shadowAt(px, pz, 8 * size, 0x30000000);
+            if (game != 16 && game != 12) shadowAt(px, pz, 7.5 * size, 0x50000000);
+            if (game == 12) shadowAt(px, pz, 6 * size, 0x30000000);
             if (done > 0 && i == winner) {
                 s.glow(px, py + 20 * size, pz - 6, 38, 0xFFE070, ease(done) * (0.8 + 0.2 * Math.sin(now / 150.0)));
             }
             if (target && t > HIT) {
                 splat(i, px, py + 14, pz);
-                struck(i, px, py, pz, size, (t - HIT) / (1 - HIT));
+                if (game >= Extra.FIRST) {
+                    Extra.struck(s, game, i, px, pz, size, (t - HIT) / (1 - HIT), gone % 2 == 0 ? -1 : 1);
+                } else {
+                    struck(i, px, py, pz, size, (t - HIT) / (1 - HIT));
+                }
             } else {
                 // they face where they're running, then turn to the camera once it's over
                 double yaw = done > 0 ? Math.sin(now / 600.0 + i * 2) * 0.45 : facing[i];
@@ -118,7 +122,7 @@ final class ArenaSurvival {
                 double walk = target ? swing(i) * 1.5 : done == 0 ? swing(i) : 0;
                 if (target && scared > 0.4) figure(i, at(px + jitter, py, pz, yaw, size), walk, 2.3 + swing(i) * 0.5);
                 else stand(i, px + jitter, py, pz, yaw, size, walk);
-                tag(i, px, py + 39 * size, pz, target || count + 1 - gone <= 5); // names up for the last few
+                tag(i, px, py + 39 * Arena.PEOPLE * size, pz, target || count + 1 - gone <= 5); // names up for the last few
                 if (game == 12) balloon(px, py, pz, size, color(i));
             }
         }
@@ -174,7 +178,7 @@ final class ArenaSurvival {
     }
 
     private static boolean shakes() {
-        return game == 4 || game == 10 || game == 11 || game == 13 || game == 14 || game == 18;
+        return game >= Extra.FIRST && Extra.charges(game) || game == 4 || game == 10 || game == 11 || game == 13 || game == 14 || game == 18;
     }
 
     // ---------------------------------------------------------------- the rest of the chaos
@@ -285,6 +289,10 @@ final class ArenaSurvival {
     }
 
     private static void shadowAt(double px, double pz, double r, int c) {
+        for (int k = 1; k <= 2; k++) { // the long soft shadow from a low sun
+            slab(px - r * 0.6 + k * r * 0.7, pz - r * 0.4 - k * r * 0.35, px + r * 0.5 + k * r * 0.7,
+                    pz + r * 0.3 - k * r * 0.35, 0.25, (c >>> 25) << 24 | c & 0xFFFFFF);
+        }
         slab(px - r, pz - r * 0.55, px + r, pz + r * 0.55, 0.3, c);
         slab(px - r * 0.65, pz - r * 0.85, px + r * 0.65, pz + r * 0.85, 0.35, c & 0x7FFFFFFF);
     }
@@ -423,6 +431,10 @@ final class ArenaSurvival {
     // ---------------------------------------------------------------- the scenery
 
     private static void backdrop() {
+        if (game >= Extra.FIRST) {
+            Extra.backdrop(s, game, x, y, w, h);
+            return;
+        }
         switch (game) {
             case 4 -> { // a packed hall
                 s.sky(x, y, w, h, 0xFF07050F, 0xFF241238, 0);
@@ -606,159 +618,6 @@ final class ArenaSurvival {
         s.box(px + 13, 34, pz, 6, 12, 6, 0xFF48A052);
     }
 
-    private static void ground(double close) {
-        switch (game) {
-            case 4 -> {
-                s.tiles(168, 82, 42, 0xFF2F62C4, 0xFF2B58B2, 0xFFA81E30);
-                slab(-64, -32, 64, 32, 0.15, 0x30FFFFFF);
-                slab(-46, -44, 46, 44, 0.18, 0x24FFFFFF);
-                for (int i = 0; i < 3; i++) { // ropes along the back and sides
-                    double ry = 12 + i * 9;
-                    int c = i == 1 ? 0xFFF5F5F5 : 0xFFE3303F;
-                    s.blockNow(new Scene3D.Pose(), -170, ry, -86, 170, ry + 2, -84, c);
-                    s.blockNow(new Scene3D.Pose(), -171, ry, -84, -169, ry + 2, 84, c);
-                    s.blockNow(new Scene3D.Pose(), 169, ry, -84, 171, ry + 2, 84, c);
-                }
-                for (int side = -1; side <= 1; side += 2) {
-                    int c = side < 0 ? 0xFFE3303F : 0xFF2F6BE0;
-                    for (int z = -1; z <= 1; z += 2) {
-                        s.box(side * 170, 17, z * 85, 8, 36, 8, 0xFFC9CEDA);
-                        s.box(side * 170, 30, z * 85, 11, 14, 11, c);
-                    }
-                }
-            }
-            case 10 -> {
-                s.tiles(170, 82, 30, 0xFF565B66, 0xFF474C56, 0xFF232529);
-                hazardEdge(170, 82);
-                for (int i = 0; i < 5; i++) { // stacked barrels at the back
-                    double bx = -150 + i * 75;
-                    s.box(bx, 13, -96, 20, 26, 18, i % 2 == 0 ? 0xFFC43B2A : 0xFF3F7A46);
-                    s.box(bx, 8, -96, 22, 2.5, 20, 0xFF2A2A2E);
-                    s.box(bx, 19, -96, 22, 2.5, 20, 0xFF2A2A2E);
-                }
-            }
-            case 11 -> {
-                s.tiles(170, 82, 34, 0xFF5E3B2C, 0xFF533326, 0xFF2A140E);
-                int glow = mix(0xFFC2360A, 0xFFFF9A1E, (Math.sin(now / 300.0) + 1) / 2);
-                for (int i = 0; i < 12; i++) { // glowing cracks
-                    double cx = luck(i, 210) * 290 - 145, cz = luck(i, 211) * 140 - 70;
-                    slab(cx, cz, cx + 18, cz + 2, 0.15, glow);
-                    slab(cx + 16, cz, cx + 19, cz + 9, 0.16, glow);
-                    slab(cx + 17, cz + 7, cx + 28, cz + 9, 0.17, glow);
-                }
-                for (int i = 0; i < 7; i++) {
-                    double rx = -158 + i * 52 + luck(i, 212) * 14, tall = 12 + luck(i, 213) * 22;
-                    s.box(rx, tall / 2, -92, 22, tall, 16, 0xFF3A241E);
-                    s.box(rx + 5, tall * 0.4, -86, 10, tall * 0.8, 9, 0xFF4A2E24);
-                }
-            }
-            case 12 -> { // a meadow of spikes far below
-                s.tiles(168, 82, 42, 0xFF66C25A, 0xFF5CB350, 0xFF6B4A2C);
-                for (int i = 0; i < 34; i++) {
-                    double sx = -158 + i % 12 * 28.5 + (i / 12) * 9, sz = -58 + i / 12 * 56;
-                    s.box(sx, 2, sz, 8, 4, 8, 0xFF8A909C);
-                    s.box(sx, 6, sz, 5, 5, 5, 0xFFB4BAC6);
-                    s.box(sx, 11, sz, 2, 6, 2, 0xFFF2F4FA);
-                }
-            }
-            case 13 -> {
-                s.tiles(170, 82, 34, 0xFF454E62, 0xFF3B4356, 0xFF1D212B);
-                for (int i = 0; i < 9; i++) { // puddles
-                    double cx = luck(i, 214) * 280 - 140, cz = luck(i, 215) * 130 - 65;
-                    slab(cx - 16, cz - 5, cx + 16, cz + 5, 0.15, 0x509FC4FF);
-                    slab(cx - 9, cz - 8, cx + 9, cz + 8, 0.17, 0x409FC4FF);
-                }
-                for (int side = -1; side <= 1; side += 2) {
-                    s.box(side * 160, 34, -90, 5, 68, 5, 0xFF8C93A6);
-                    s.box(side * 160, 72, -90, 9, 9, 9, 0xFFFFE99A);
-                }
-            }
-            case 14 -> {
-                // torii gate behind the ring
-                s.box(-92, 40, -104, 11, 88, 11, 0xFFD2382C);
-                s.box(92, 40, -104, 11, 88, 11, 0xFFD2382C);
-                s.box(0, 70, -104, 212, 9, 10, 0xFFD2382C);
-                s.box(0, 87, -104, 232, 10, 14, 0xFF2A1A1E);
-                s.flush();
-                double rx = 172 * close, rz = 88 * close;
-                ring(0, -16, 0, rx + 6, rz + 5, 0xFF6E4A2A);
-                ring(0, -9, 0, rx + 3, rz + 2, 0xFF8A6035);
-                ring(0, -0.5, 0, rx, rz, 0xFFE2BC7C);
-                for (int i = 0; i < 44; i++) { // straw rope
-                    double a = i * TAU / 44, b = (i + 0.85) * TAU / 44;
-                    line3(Math.cos(a) * rx * 0.94, 1, Math.sin(a) * rz * 0.94, Math.cos(b) * rx * 0.94, 1,
-                            Math.sin(b) * rz * 0.94, 3, 0xFFFFF0C8);
-                }
-                slab(-22 * close, -2, -8 * close, 2, 0.2, 0xFFFFFFFF);
-                slab(8 * close, -2, 22 * close, 2, 0.2, 0xFFFFFFFF);
-            }
-            case 16 -> {
-                for (int i = 0; i < 52; i++) { // rolling waves
-                    double wx = (luck(i, 20) * 380 + now / 45.0) % 380 - 190, wz = luck(i, 21) * 190 - 95;
-                    double swell = Math.sin(now / 400.0 + i);
-                    slab(wx, wz, wx + 14 + swell * 5, wz + 1.6, -7, i % 3 == 0 ? 0xC0FFFFFF : 0x7070D8E8);
-                }
-            }
-            case 17 -> {
-                s.tiles(170, 82, 34, 0xFF33703C, 0xFF2E6636, 0xFF1A2E1C);
-                for (int i = 0; i < 13; i++) { // fence
-                    s.box(-162 + i * 27, 11, -88, 5, 22, 5, 0xFF8A6238);
-                }
-                s.box(0, 16, -88, 330, 3, 3, 0xFF9A7044);
-                s.box(0, 8, -88, 330, 3, 3, 0xFF9A7044);
-                for (int side = -1; side <= 1; side += 2) {
-                    s.box(side * 180, 13, -44, 30, 26, 28, 0xFFD9B545);
-                    s.box(side * 180, 13, -44, 32, 4, 30, 0xFF8F6E22);
-                }
-            }
-            case 18 -> {
-                s.tiles(170, 82, 34, 0xFF9297A2, 0xFF868B96, 0xFF4A4E57);
-                hazardEdge(170, 82);
-                for (int side = -1; side <= 1; side += 2) { // steel frames
-                    s.box(side * 172, 40, -92, 8, 84, 8, 0xFFE0A21C);
-                    for (int i = 0; i < 4; i++) {
-                        s.box(side * 150, 15 + i * 20, -96, 36, 4, 4, 0xFFC4521E);
-                    }
-                }
-            }
-            case 19 -> {
-                s.tiles(170, 82, 42, 0xFFD2A860, 0xFFC89D56, 0xFF8C6428);
-                for (int i = 0; i < 26; i++) {
-                    double cx = luck(i, 216) * 300 - 150, cz = luck(i, 217) * 145 - 72;
-                    slab(cx, cz, cx + 7, cz + 3, 0.15, i % 2 == 0 ? 0xFFA87E3C : 0xFFE4C07A);
-                }
-                cactus(-172, -60);
-                cactus(170, -34);
-                cactus(-108, -96);
-                for (int i = 0; i < 3; i++) { // tumbleweeds
-                    double tx = (now / 14.0 + i * 130) % 380 - 190;
-                    double hop = Math.abs(Math.sin(now / 160.0 + i * 2)) * 9;
-                    s.box(tx, 6 + hop, -76 + i * 70, 10, 10, 10, 0xB0855A2A);
-                    s.box(tx, 6 + hop, -76 + i * 70, 14, 5, 5, 0xB0A87A3E);
-                }
-            }
-            case 20 -> {
-                s.tiles(170, 82, 34, 0xFFDDF3FF, 0xFFBFE4F8, 0xFF5C9CC4);
-                for (int i = 0; i < 14; i++) { // scratches in the ice
-                    double cx = luck(i, 218) * 290 - 145, cz = luck(i, 219) * 140 - 70;
-                    slab(cx, cz, cx + 16, cz + 1.2, 0.15, 0xB0FFFFFF);
-                }
-                pine(-168, -76, 64);
-                pine(-126, -100, 48);
-                pine(166, -78, 58);
-                pine(120, -102, 46);
-            }
-            default -> {
-                s.tiles(170, 82, 34, 0xFF1C1830, 0xFF151225, 0xFF0A0814);
-                int neon = (now / 500) % 2 == 0 ? 0xFF8A3CFF : 0xFF7430E0;
-                for (int i = -5; i <= 5; i++) slab(i * 34 - 0.8, -82, i * 34 + 0.8, 82, 0.15, neon);
-                for (int i = -2; i <= 2; i++) slab(-170, i * 34 - 0.8, 170, i * 34 + 0.8, 0.16, neon);
-                slab(-170, 80, 170, 83, 0.2, 0xFF30F0FF);
-                slab(-170, -83, 170, -80, 0.2, 0xFF30F0FF);
-            }
-        }
-    }
-
     /** A flat oval of the sumo ring, drawn straight away. */
     private static void ring(double px, double py, double pz, double rx, double rz, int c) {
         int strips = 22;
@@ -778,15 +637,16 @@ final class ArenaSurvival {
 
     private static void balloon(double px, double py, double pz, double size, int c) {
         double sway = Math.sin(now / 500.0 + px) * 2.5;
-        s.box(px + sway * 0.4, py + 38 * size, pz, 1, 12 * size, 1, 0xFFFFFFFF);
-        s.box(px + sway, py + 46 * size, pz, 7, 4, 7, c);
-        s.box(px + sway, py + 51 * size, pz, 14, 7, 13, c);
-        s.box(px + sway, py + 58 * size, pz, 17, 7, 15, c);
-        s.box(px + sway, py + 64 * size, pz, 12, 5, 11, c);
-        s.box(px + sway - 4, py + 60 * size, pz + 8, 3, 6, 1, 0xB0FFFFFF); // shine
+        s.box(px + sway * 0.4, py + 27 * size, pz, 1, 12 * size, 1, 0xFFFFFFFF);
+        s.box(px + sway, py + 35 * size, pz, 7, 4, 7, c);
+        s.box(px + sway, py + 40 * size, pz, 14, 7, 13, c);
+        s.box(px + sway, py + 47 * size, pz, 17, 7, 15, c);
+        s.box(px + sway, py + 53 * size, pz, 12, 5, 11, c);
+        s.box(px + sway - 4, py + 49 * size, pz + 8, 3, 6, 1, 0xB0FFFFFF); // shine
     }
 
     private static void corpse(int i, Scene3D.Pose pose) {
+        pose.scale(Arena.PEOPLE, Arena.PEOPLE, Arena.PEOPLE);
         s.player(names.get(i), pose, 0, 0, Arena.lostArm(i));
     }
 
@@ -870,6 +730,7 @@ final class ArenaSurvival {
                 s.box(px, 3 + (now / 45 + i * 7) % 26, pz, 2.5, 2.5, 2.5, 0xC0FF5070);
             }
             default -> {
+                if (game >= Extra.FIRST) Extra.remains(s, game, i, px, pz, size);
             }
         }
     }
@@ -928,6 +789,10 @@ final class ArenaSurvival {
                                List<Integer> order) {
         double in = clamp(t / HIT), after = clamp((t - HIT) / (1 - HIT));
         double side = gone % 2 == 0 ? -1 : 1;
+        if (game >= Extra.FIRST) {
+            Extra.attack(s, game, px, pz, t, gone, now);
+            return;
+        }
         switch (game) {
             case 4 -> { // a giant boxing glove on a spring arm
                 double wind = t < 0.4 ? t / 0.4 : 1;
@@ -1092,7 +957,7 @@ final class ArenaSurvival {
                 }
             }
             case 12 -> {
-                double by = py + 58 * size;
+                double by = py + 47 * size;
                 if (t < HIT) {
                     double from = side * 210, dx = lerp(from, px + side * 8, in), dy = lerp(6, by, in);
                     line3(dx, dy, pz + 8, dx + side * 22, dy - (by - 6) * 0.1, pz + 8, 2.5, 0xFFE8ECF8);

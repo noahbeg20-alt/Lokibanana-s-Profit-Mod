@@ -1,0 +1,456 @@
+package me.donutprofit;
+
+import java.util.function.DoubleFunction;
+
+/**
+ * The world each survival game is played in. Players stay inside x -170..170 and z -82..82, so every
+ * place covers at least that. Flat things are drawn straight away; things that stand up are sorted with
+ * the players, so keep those behind or beside the play area.
+ */
+final class Scenery {
+    private static final double TAU = Math.PI * 2;
+    private static Scene3D s;
+    private static long now;
+
+    static void draw(Scene3D scene, int game, double close, long time) {
+        s = scene;
+        now = time;
+        if (game >= Extra.FIRST) {
+            Extra.map(scene, game, time);
+            return;
+        }
+        switch (game) {
+            case 4 -> boxing();
+            case 10 -> pirateShip();
+            case 11 -> volcanoIsland();
+            case 12 -> spikeCanyon();
+            case 13 -> stormCastle();
+            case 14 -> mountainTemple(close);
+            case 16 -> lagoon();
+            case 17 -> farm();
+            case 18 -> skyscraper();
+            case 19 -> westernTown();
+            case 20 -> frozenLake();
+            default -> spaceStation();
+        }
+    }
+
+    // ---------------------------------------------------------------- shapes
+
+    private static void slab(double x0, double z0, double x1, double z1, double y, int c) {
+        s.blockNow(new Scene3D.Pose(), x0, y, z0, x1, y, z1, c);
+    }
+
+    private static void solid(double x0, double y0, double z0, double x1, double y1, double z1, int c) {
+        s.blockNow(new Scene3D.Pose(), x0, y0, z0, x1, y1, z1, c);
+    }
+
+    /** Ground of any outline, built from strips back to front. span gives {left, right} at each z. */
+    static void land(double z0, double z1, DoubleFunction<double[]> span, double top, double deep,
+                             int color, int side) {
+        int strips = 24;
+        double d = (z1 - z0) / strips;
+        for (int k = 0; k < strips; k++) {
+            double[] at = span.apply(z0 + (k + 0.5) * d);
+            solid(at[0], top - deep, z0 + k * d, at[1], top - 0.5, z0 + (k + 1) * d, side);
+        }
+        for (int k = 0; k < strips; k++) {
+            double[] at = span.apply(z0 + (k + 0.5) * d);
+            slab(at[0], z0 + k * d, at[1], z0 + (k + 1) * d + 0.5, top, color);
+        }
+        if (deep < 2) return;
+        double[] middle = span.apply((z0 + z1) / 2);
+        if (middle[1] - middle[0] < 180) return;
+        for (int i = 0; i < 150; i++) { // grain: flecks of sand, grass, wood or stone
+            double z = z0 + (i * 0.6180339 % 1) * (z1 - z0 - 3);
+            double[] at = span.apply(z);
+            double fx = at[0] + (i * 0.7548776 % 1) * (at[1] - at[0] - 6);
+            int r = color >> 16 & 255, gr = color >> 8 & 255, b = color & 255;
+            double light = i % 3 == 0 ? 1.18 : 0.82;
+            int fleck = 0xFF000000 | Math.min(255, (int) (r * light)) << 16
+                    | Math.min(255, (int) (gr * light)) << 8 | Math.min(255, (int) (b * light));
+            slab(fx, z, fx + 2 + i % 4, z + 1.6, top + 0.05, fleck);
+        }
+    }
+
+    /** A wobbly oval piece of ground. */
+    static void island(double cx, double cz, double rx, double rz, double wobble, double top,
+                               double deep, int color, int side) {
+        land(cz - rz, cz + rz, z -> {
+            double f = (z - cz) / rz, half = rx * Math.sqrt(Math.max(0, 1 - f * f));
+            return new double[]{cx - half * (1 + wobble * Math.sin(z * 0.09)),
+                    cx + half * (1 + wobble * Math.sin(z * 0.13 + 2))};
+        }, top, deep, color, side);
+    }
+
+    static void sea(int deep, int foam) {
+        slab(-460, -170, 460, 240, -18, deep);
+        for (int i = 0; i < 46; i++) {
+            double wx = ((i * 97 + now / 45.0) % 700) - 350, wz = (i * 53) % 320 - 140;
+            double swell = Math.sin(now / 400.0 + i);
+            slab(wx, wz, wx + 16 + swell * 6, wz + 1.8, -17, foam);
+        }
+    }
+
+    static void palm(double px, double pz, double tall, int lean) {
+        for (int i = 0; i < 6; i++) {
+            s.box(px + lean * i * i * 0.7, tall * (i + 0.5) / 6, pz, 7 - i * 0.5, tall / 6 + 1, 7,
+                    i % 2 == 0 ? 0xFF8A5A2E : 0xFF7A4C26);
+        }
+        double tx = px + lean * 18, sway = Math.sin(now / 700.0 + px) * 2;
+        for (int side = -1; side <= 1; side += 2) {
+            for (int i = 1; i <= 3; i++) {
+                s.box(tx + side * i * 9 + sway, tall + 3 - i * i, pz, 12, 4, 10, 0xFF2E9A48);
+                s.box(tx + sway, tall + 3 - i * i, pz + side * i * 7, 9, 4, 10, 0xFF38B057);
+            }
+        }
+        s.box(tx - 4, tall - 4, pz + 4, 6, 6, 6, 0xFF6A4020);
+        s.box(tx + 4, tall - 5, pz + 2, 6, 6, 6, 0xFF6A4020);
+    }
+
+    private static void house(double px, double pz, double wide, double tall, int wall, int roof) {
+        s.box(px, tall / 2, pz, wide, tall, 26, wall);
+        s.box(px, tall + 4, pz, wide + 8, 8, 30, roof);
+        s.box(px, tall + 11, pz, wide * 0.6, 7, 22, roof);
+        s.box(px, 11, pz + 14, 12, 22, 2, 0xFF3A2416);
+        for (int side = -1; side <= 1; side += 2) {
+            s.box(px + side * wide * 0.3, tall * 0.65, pz + 14, 11, 10, 2, 0xFFFFE27A);
+        }
+    }
+
+    // ---------------------------------------------------------------- the places
+
+    private static void boxing() {
+        // a giant eight-sided ring on a stepped stage, with a walkway out to the front
+        DoubleFunction<double[]> outer = z -> {
+            double half = 232 - Math.max(0, Math.abs(z) - 55) * 0.9;
+            return new double[]{-half, half};
+        };
+        land(-118, 118, outer, -8, 20, 0xFF2A2438, 0xFF15101F);
+        land(108, 175, z -> new double[]{-38, 38}, -8, 14, 0xFF8E1426, 0xFF4A0A14);
+        land(-98, 98, z -> {
+            double half = 194 - Math.max(0, Math.abs(z) - 60) * 0.6;
+            return new double[]{-half, half};
+        }, 0, 8, 0xFF2F62C4, 0xFFA81E30);
+        slab(-64, -32, 64, 32, 0.15, 0x30FFFFFF);
+        slab(-46, -44, 46, 44, 0.18, 0x24FFFFFF);
+        for (int i = 0; i < 3; i++) {
+            double ry = 12 + i * 9;
+            int c = i == 1 ? 0xFFF5F5F5 : 0xFFE3303F;
+            solid(-178, ry, -92, 178, ry + 2, -90, c);
+            solid(-179, ry, -90, -177, ry + 2, 84, c);
+            solid(177, ry, -90, 179, ry + 2, 84, c);
+        }
+        for (int side = -1; side <= 1; side += 2) {
+            for (int z = -1; z <= 1; z += 2) {
+                s.box(side * 178, 17, z * 88, 9, 36, 9, 0xFFC9CEDA);
+                s.box(side * 178, 31, z * 88, 13, 15, 13, side < 0 ? 0xFFE3303F : 0xFF2F6BE0);
+            }
+            s.box(side * 214, 26, -96, 10, 60, 10, 0xFF555A68); // floodlight towers
+            s.box(side * 214, 62, -96, 28, 14, 10, 0xFFFFF4C0);
+        }
+    }
+
+    private static void pirateShip() {
+        sea(0xFF12486E, 0x90BFE8FF);
+        DoubleFunction<double[]> hull = z -> {
+            double f = Math.abs(z) / 112;
+            return new double[]{-214 - 12 * (1 - f * f), 196 + 66 * (1 - f * f)}; // pointed bow
+        };
+        land(-108, 108, hull, 0, 24, 0xFFA87440, 0xFF5A3418);
+        for (int i = -7; i <= 7; i++) slab(-212, i * 14, 205, i * 14 + 1.2, 0.15, 0xFF80542A);
+        solid(-226, 0, -104, -190, 30, -56, 0xFF6E4020); // captain's cabin
+        solid(-226, 30, -108, -186, 35, -52, 0xFF4A2A12);
+        for (int i = 0; i < 17; i++) s.box(-180 + i * 23, 8, -104, 5, 16, 5, 0xFF6E4020); // railing
+        solid(-184, 15, -106, 190, 18, -102, 0xFF8A5A2E);
+        for (int m = -1; m <= 1; m += 2) {
+            double mx = m * 92;
+            s.box(mx, 66, -96, 9, 132, 9, 0xFF5A3418);
+            s.box(mx, 108, -92, 112, 4, 4, 0xFF4A2A12);
+            double puff = Math.sin(now / 600.0 + m) * 3;
+            for (int k = 0; k < 4; k++) {
+                s.box(mx, 100 - k * 14, -91 + puff * (k % 3), 100 - k * 4, 14, 2, k % 2 == 0 ? 0xFFF2EAD8 : 0xFFD9363E);
+            }
+            s.box(mx + 12, 132, -96, 20, 12, 2, 0xFF17171C);
+        }
+        for (int i = 0; i < 3; i++) { // cannons
+            double cx = -130 + i * 130;
+            s.box(cx, 8, -92, 24, 12, 14, 0xFF3A2416);
+            s.box(cx, 17, -88, 10, 10, 26, 0xFF25272E);
+        }
+        for (int i = 0; i < 4; i++) s.box(212, 9, -46 + i * 16, 14, 18, 14, 0xFF7A4C26); // barrels
+        solid(236, 6, -3, 290, 11, 3, 0xFF6E4020); // bowsprit
+    }
+
+    private static void volcanoIsland() {
+        sea(0xFF0E5C7E, 0x90D8F6FF);
+        island(0, 0, 252, 142, 0.05, -9, 12, 0xFFF4DC96, 0xFFC9A45C); // beach
+        island(0, -8, 218, 116, 0.07, 0, 10, 0xFFE2BC6C, 0xFFA87C40);
+        for (int k = 0; k < 8; k++) { // the volcano
+            double r = 104 - k * 11;
+            island(-40, -138, r, r * 0.42, 0.06, 14 + k * 13, 14, k % 2 == 0 ? 0xFF5A3A30 : 0xFF4A2E28, 0xFF33201C);
+        }
+        island(-40, -138, 22, 9, 0, 106, 2, 0xFFFF7A18, 0xFFB03008);
+        for (int i = 0; i < 12; i++) { // lava running down and rocks flying out
+            s.box(-40 + i * 3.4, 105 - i * 8.5, -128 + i * 2.6, 9, 10, 4, i % 2 == 0 ? 0xFFFF8A1E : 0xFFFFC23C);
+            double t = (now / 1700.0 + i / 12.0) % 1;
+            s.box(-40 + Math.sin(i * 2.4) * 90 * t, 112 + t * 120 - t * t * 150, -138, 8 - t * 4, 8 - t * 4,
+                    8 - t * 4, i % 2 == 0 ? 0xFFFF6A10 : 0xFFFFD040);
+            s.box(-40 + Math.sin(i) * 14 * t, 112 + t * 70, -150, 12 + t * 22, 10 + t * 14, 10,
+                    (int) (150 * (1 - t)) << 24 | 0x504048);
+        }
+        palm(-204, -40, 58, -1);
+        palm(-160, -96, 44, 1);
+        palm(146, -92, 62, 1);
+        palm(206, -36, 50, 1);
+        for (int i = 0; i < 9; i++) { // boulders and shells
+            double a = i * 2.4;
+            s.box(Math.cos(a) * 200, 3, -Math.abs(Math.sin(a)) * 104, 14, 9, 12, 0xFF6A5A52);
+        }
+        s.box(196, 6, 40, 22, 12, 16, 0xFF8A5A2E); // treasure chest
+        s.box(196, 13, 40, 24, 4, 18, 0xFFFFC83C);
+    }
+
+    private static void spikeCanyon() {
+        island(0, 0, 250, 138, 0.06, -4, 16, 0xFF6A4630, 0xFF3A2418);
+        island(0, 0, 214, 112, 0.04, 0, 3, 0xFF4A2E22, 0xFF6A4630);
+        for (int i = 0; i < 78; i++) {
+            double sx = -198 + i % 13 * 33 + (i / 13 % 2) * 14, sz = -76 + i / 13 * 30;
+            s.box(sx, 3, sz, 9, 6, 9, 0xFF8A909C);
+            s.box(sx, 9, sz, 5, 7, 5, 0xFFB4BAC6);
+            s.box(sx, 16, sz, 2, 8, 2, 0xFFF2F4FA);
+        }
+        for (int side = -1; side <= 1; side += 2) { // rock pillars with flags
+            for (int k = 0; k < 6; k++) {
+                s.box(side * 226, 9 + k * 18, -74, 48 - k * 5, 19, 40 - k * 4, k % 2 == 0 ? 0xFFB5643A : 0xFF9A5030);
+            }
+            s.box(side * 226, 122, -74, 3, 26, 3, 0xFFE8ECF8);
+            s.box(side * 226 + 11, 129, -74, 20, 11, 2, side < 0 ? 0xFFE3303F : 0xFF2F6BE0);
+        }
+        for (int i = 0; i < 11; i++) { // rope bridge along the back
+            double bx = -200 + i * 40, sag = Math.sin(i / 10.0 * Math.PI) * 16;
+            s.box(bx, 66 - sag, -104, 30, 4, 20, 0xFF8A6035);
+            s.box(bx, 76 - sag, -104, 2, 20, 2, 0xFFD8C090);
+        }
+    }
+
+    private static void stormCastle() {
+        island(0, 6, 262, 150, 0.08, -26, 40, 0xFF2C3040, 0xFF181B26);
+        land(-108, 108, z -> new double[]{-200, 200}, 0, 30, 0xFF565E74, 0xFF343A4C);
+        for (int i = -6; i <= 6; i++) slab(i * 30, -108, i * 30 + 1.2, 108, 0.15, 0xFF3E4458);
+        for (int j = -3; j <= 3; j++) slab(-200, j * 30, 200, j * 30 + 1.2, 0.16, 0xFF3E4458);
+        for (int i = 0; i < 13; i++) s.box(-180 + i * 30, 10, -104, 17, 20, 10, 0xFF6A7288); // battlements
+        for (int side = -1; side <= 1; side += 2) {
+            s.box(side * 214, 40, -88, 46, 110, 42, 0xFF4A5268);
+            for (int k = -1; k <= 1; k++) s.box(side * 214 + k * 17, 102, -70, 11, 14, 8, 0xFF6A7288);
+            s.box(side * 214, 108, -88, 34, 22, 30, 0xFF7A2A36);
+            s.box(side * 214, 127, -88, 20, 16, 18, 0xFF8E3240);
+            s.box(side * 214, 144, -88, 3, 18, 3, 0xFFD8DCE8); // lightning rod
+            s.box(side * 214, 56, -66, 10, 18, 2, (now / 300) % 5 == 0 ? 0xFFFFFFC0 : 0xFFFFB040);
+            for (int k = 0; k < 3; k++) {
+                s.box(side * 206, 12 + k * 9, 60 - k * 55, 9, 4, 9, 0xFF6A4326); // braziers
+                s.box(side * 206, 18 + k * 9 + Math.sin(now / 90.0 + k) * 2, 60 - k * 55, 6, 9, 6, 0xFFFF9A20);
+            }
+        }
+    }
+
+    private static void mountainTemple(double close) {
+        for (int i = 0; i < 16; i++) { // a sea of cloud under the peak
+            double cx = ((i * 131 + now / 90.0) % 640) - 320, cz = (i * 61) % 260 - 90;
+            slab(cx - 44, cz - 14, cx + 44, cz + 14, -70, 0x70FFF0F4);
+        }
+        for (int k = 4; k >= 0; k--) {
+            island(0, 0, 246 - k * 24, 138 - k * 12, 0.1, -14 - k * 13, 14, 0xFF6E5A72, 0xFF4A3A52);
+        }
+        island(0, 0, 236, 132, 0.04, -12, 6, 0xFF9AA27A, 0xFF6A5A52);
+        double rx = 188 * close, rz = 98 * close;
+        island(0, 0, rx + 8, rz + 6, 0, -8, 4, 0xFF6E4A2A, 0xFF4A301A);
+        island(0, 0, rx, rz, 0, 0, 8, 0xFFE2BC7C, 0xFF8A6035);
+        for (int i = 0; i < 44; i++) { // straw rope
+            double a = i * TAU / 44;
+            slab(Math.cos(a) * rx * 0.93 - 6, Math.sin(a) * rz * 0.93 - 2, Math.cos(a) * rx * 0.93 + 6,
+                    Math.sin(a) * rz * 0.93 + 2, 0.3, 0xFFFFF0C8);
+        }
+        slab(-22 * close, -2, -8 * close, 2, 0.4, 0xFFFFFFFF);
+        slab(8 * close, -2, 22 * close, 2, 0.4, 0xFFFFFFFF);
+        for (int k = 0; k < 4; k++) { // pagoda behind
+            double y = k * 30, wide = 110 - k * 22;
+            s.box(0, y + 10, -140, wide * 0.6, 22, 24, 0xFFE8DCC8);
+            s.box(0, y + 24, -140, wide, 6, 40, 0xFFB02A2E);
+            s.box(0, y + 29, -140, wide * 0.7, 5, 30, 0xFF2A1A1E);
+        }
+        s.box(0, 132, -140, 5, 26, 5, 0xFFFFC83C);
+        for (int side = -1; side <= 1; side += 2) {
+            s.box(side * 204, 24, -52, 9, 56, 9, 0xFFD2382C); // torii and blossom trees
+            s.box(side * 154, 24, -104, 9, 56, 9, 0xFFD2382C);
+            s.box(side * 179, 52, -78, 66, 8, 60, 0xFF2A1A1E);
+            s.box(side * 150, 20, -128, 9, 40, 9, 0xFF5A3A2A);
+            s.box(side * 150, 50, -128, 54, 24, 34, 0xFFFF9EC4);
+            s.box(side * 150, 68, -128, 32, 16, 24, 0xFFFFC2DA);
+            s.box(side * 212, 14, 34, 8, 20, 8, 0xFF6A6A72);
+            s.box(side * 212, 27, 34, 14, 10, 14, (now / 400) % 2 == 0 ? 0xFFFFB040 : 0xFFFFC860);
+        }
+    }
+
+    private static void lagoon() {
+        sea(0xFF1478A0, 0x90E8FBFF);
+        island(0, 0, 236, 128, 0.06, -15, 1, 0x5060E0D0, 0x0060E0D0); // shallows
+        island(-226, -74, 52, 30, 0.12, -6, 14, 0xFFF4DC96, 0xFFC9A45C);
+        palm(-232, -78, 56, -1);
+        palm(-206, -68, 40, 1);
+        island(220, -82, 46, 28, 0.15, -2, 18, 0xFF6A7078, 0xFF454A52); // lighthouse rock
+        for (int k = 0; k < 6; k++) s.box(220, 8 + k * 17, -82, 28 - k * 2, 17, 26 - k * 2, k % 2 == 0 ? 0xFFF4F4F4 : 0xFFD9363E);
+        s.box(220, 112, -82, 20, 14, 18, 0xFFFFF4A0);
+        s.box(220, 123, -82, 26, 6, 22, 0xFF25272E);
+        s.box(220 + Math.sin(now / 500.0) * 60, 112, -76, 90, 4, 2, 0x40FFF4A0);
+        for (int i = 0; i < 7; i++) { // a wrecked ship sticking out of the water
+            s.box(-86 + i * 20, -8 + i * 3.5, -118, 22, 22, 24, i % 2 == 0 ? 0xFF6E4020 : 0xFF5A3418);
+        }
+        s.box(2, 44, -118, 8, 100, 8, 0xFF4A2A12);
+        s.box(22, 66, -116, 40, 34, 2, 0xC0E8E0CC);
+        for (int i = 0; i < 6; i++) { // buoys
+            double bx = -200 + i * 80, bob = Math.sin(now / 300.0 + i) * 3;
+            s.box(bx, -6 + bob, 108, 11, 12, 11, i % 2 == 0 ? 0xFFE3303F : 0xFFFFC414);
+        }
+    }
+
+    private static void farm() {
+        island(0, 0, 252, 140, 0.04, 0, 20, 0xFF3F8240, 0xFF5A3A22);
+        island(0, 0, 118, 66, 0, 0.2, 0.3, 0xFF6EAA48, 0xFF6EAA48); // crop circle in the middle
+        island(0, 0, 96, 53, 0, 0.4, 0.3, 0xFF3F8240, 0xFF3F8240);
+        island(0, 0, 48, 27, 0, 0.6, 0.3, 0xFF6EAA48, 0xFF6EAA48);
+        for (int i = 0; i < 60; i++) { // corn
+            double cx = -104 + i % 20 * 11, cz = -130 + i / 20 * 13, sway = Math.sin(now / 500.0 + i) * 1.5;
+            s.box(cx + sway, 11, cz, 3, 22, 3, 0xFF7AA83C);
+            s.box(cx + sway, 24, cz, 5, 7, 5, 0xFFF2C83C);
+        }
+        house(-184, -86, 66, 46, 0xFFC0362C, 0xFF5A1E1A); // barn
+        s.box(176, 38, -96, 30, 76, 28, 0xFFB8BEC8); // silo
+        s.box(176, 81, -96, 34, 10, 32, 0xFF7A8290);
+        s.box(222, 34, -46, 10, 68, 10, 0xFF9A7044); // windmill
+        for (int i = 0; i < 4; i++) {
+            double a = now / 900.0 + i * TAU / 4;
+            for (int k = 1; k <= 3; k++) {
+                s.box(222 + Math.cos(a) * k * 10, 70 + Math.sin(a) * k * 10, -38, 9, 9, 3, 0xFFF4EAD0);
+            }
+        }
+        for (int i = 0; i < 15; i++) s.box(-226 + i * 8 * 4, 9, 118, 4, 18, 4, 0xFF8A6238);
+        solid(-228, 12, 117, 224, 15, 119, 0xFF9A7044);
+        for (int side = -1; side <= 1; side += 2) {
+            s.box(side * 208, 12, 30, 30, 24, 28, 0xFFD9B545);
+            s.box(side * 208, 12, 30, 32, 4, 30, 0xFF8F6E22);
+        }
+    }
+
+    private static void skyscraper() {
+        for (int i = 0; i < 12; i++) { // the city a long way down
+            double bx = -330 + i * 60, tall = 30 + (i * 37) % 55;
+            solid(bx, -190, -150, bx + 40, -190 + tall, -120, i % 2 == 0 ? 0xFF5C6A84 : 0xFF48546C);
+        }
+        solid(-184, -150, -96, 184, -18, 96, 0xFF3A4660); // the tower
+        for (int row = 0; row < 7; row++) {
+            for (int i = 0; i < 12; i++) {
+                solid(-172 + i * 30, -34 - row * 17, 96, -154 + i * 30, -24 - row * 17, 97,
+                        (i * 7 + row * 3) % 5 == 0 ? 0xFFFFE27A : 0xFF7CB8E8);
+            }
+        }
+        land(-108, 108, z -> new double[]{-206, 206}, 0, 16, 0xFF8A8F9A, 0xFFC4521E);
+        for (int i = -6; i <= 6; i++) slab(i * 32 - 2, -108, i * 32 + 2, 108, 0.15, 0xFFC4521E);
+        land(108, 150, z -> new double[]{120, 150}, -2, 6, 0xFFC4521E, 0xFF8A3414); // girders sticking out
+        land(108, 138, z -> new double[]{-160, -132}, -2, 6, 0xFFC4521E, 0xFF8A3414);
+        for (int i = 0; i < 14; i++) s.box(-192 + i * 29.5, 9, -104, 4, 18, 4, 0xFFFFC414);
+        solid(-194, 16, -106, 194, 19, -102, 0xFFFFC414);
+        for (int k = 0; k < 9; k++) s.box(232, -40 + k * 22, -90, 14, 20, 14, k % 2 == 0 ? 0xFFF0B01C : 0xFFD8980E);
+        s.box(120, 156, -90, 250, 8, 8, 0xFFF0B01C); // crane arm and hook
+        double hook = 40 + Math.sin(now / 1100.0) * 60;
+        s.box(hook, 132, -90, 2, 42, 2, 0xFF25272E);
+        s.box(hook, 108, -90, 26, 10, 14, 0xFF9297A2);
+        s.box(-214, 24, -70, 30, 48, 30, 0xFF2F6BE0); // site cabin
+    }
+
+    private static void westernTown() {
+        island(0, 0, 262, 146, 0.04, 0, 16, 0xFFD2A860, 0xFF8C6428);
+        land(-40, 44, z -> new double[]{-256, 256}, 0.2, 0.3, 0xFFB88A48, 0xFFB88A48); // main street
+        for (int i = 0; i < 2; i++) slab(-250, -18 + i * 34, 250, -14 + i * 34, 0.4, 0xFF9A7038);
+        house(-150, -108, 70, 48, 0xFFA8683A, 0xFF5A3418);
+        house(-62, -114, 62, 66, 0xFF8E4A5A, 0xFF4A2630);
+        house(30, -108, 76, 42, 0xFF5A7A8A, 0xFF2E404A);
+        house(124, -112, 66, 56, 0xFFC08A40, 0xFF6A4618);
+        s.box(30, 62, -92, 54, 14, 3, 0xFF6A4020); // saloon sign
+        s.box(30, 62, -90, 44, 6, 2, 0xFFFFE27A);
+        for (int side = -1; side <= 1; side += 2) { // water tower legs
+            s.box(212 + side * 16, 30, -66, 5, 60, 5, 0xFF6A4020);
+        }
+        s.box(212, 78, -66, 48, 38, 40, 0xFF9A6A38);
+        s.box(212, 101, -66, 54, 9, 44, 0xFF5A3418);
+        for (int side = -1; side <= 1; side += 2) { // cacti
+            double cx = side * 214;
+            s.box(cx, 22, 44, 10, 44, 10, 0xFF3D8B45);
+            s.box(cx - 10, 24, 44, 11, 6, 6, 0xFF3D8B45);
+            s.box(cx - 14, 33, 44, 6, 18, 6, 0xFF48A052);
+            s.box(cx + 10, 30, 44, 11, 6, 6, 0xFF3D8B45);
+            s.box(cx + 14, 37, 44, 6, 14, 6, 0xFF48A052);
+        }
+        for (int i = 0; i < 3; i++) { // tumbleweeds
+            double tx = (now / 14.0 + i * 160) % 460 - 230, hop = Math.abs(Math.sin(now / 160.0 + i * 2)) * 9;
+            s.box(tx, 6 + hop, -70 + i * 66, 10, 10, 10, 0xB0855A2A);
+            s.box(tx, 6 + hop, -70 + i * 66, 15, 5, 5, 0xB0A87A3E);
+        }
+    }
+
+    private static void frozenLake() {
+        island(0, 0, 268, 150, 0.08, -6, 14, 0xFFF4FBFF, 0xFF8AB8D8); // snowy shore
+        island(0, 2, 222, 112, 0.05, 0, 5, 0xFFBFE8FA, 0xFF5C9CC4); // the ice
+        for (int i = 0; i < 22; i++) {
+            double cx = (i * 97) % 340 - 180, cz = (i * 41) % 170 - 85;
+            slab(cx, cz, cx + 20, cz + 1.2, 0.15, 0xC0FFFFFF);
+            slab(cx + 8, cz + 1, cx + 9.5, cz + 8, 0.17, 0xC0FFFFFF);
+        }
+        for (int k = 0; k < 4; k++) island(-190, -108, 44 - k * 10, 26 - k * 6, 0, 6 + k * 10, 10, 0xFFF4FBFF, 0xFFC4DCEC); // igloo
+        s.box(-190, 8, -80, 18, 16, 10, 0xFF2A4A66);
+        for (int i = 0; i < 5; i++) { // icebergs
+            double bx = -90 + i * 62, tall = 26 + (i * 29) % 34;
+            s.box(bx, tall * 0.3, -138, 44, tall * 0.6, 26, 0xFFA8DCF4);
+            s.box(bx + 5, tall * 0.75, -138, 26, tall * 0.5, 18, 0xFFD4F0FF);
+            s.box(bx + 2, tall * 1.08, -138, 12, tall * 0.25, 10, 0xFFF4FBFF);
+        }
+        for (int i = 0; i < 5; i++) { // penguins watching
+            double px = i < 3 ? -232 + i * 18 : 196 + (i - 3) * 22, pz = i < 3 ? 34 + i * 12 : -34 + i * 8;
+            double hop = Math.max(0, Math.sin(now / 250.0 + i * 2)) * 4;
+            s.box(px, 10 + hop, pz, 13, 20, 11, 0xFF1C2230);
+            s.box(px, 9 + hop, pz + 6, 8, 14, 2, 0xFFF4F4F4);
+            s.box(px, 17 + hop, pz + 7, 5, 3, 4, 0xFFFF9A20);
+        }
+        s.box(208, 20, -88, 6, 40, 6, 0xFF6A4326);
+        for (int i = 0; i < 3; i++) s.box(208, 36 + i * 17, -88, 40 - i * 11, 14, 28 - i * 7, i % 2 == 0 ? 0xFF2F6E58 : 0xFF3A806A);
+    }
+
+    private static void spaceStation() {
+        // a six-sided deck hanging in space
+        DoubleFunction<double[]> hex = z -> {
+            double half = 250 - Math.abs(z) * 0.56;
+            return new double[]{-half, half};
+        };
+        land(-116, 116, hex, -6, 22, 0xFF3A3458, 0xFF1A1630);
+        DoubleFunction<double[]> deck = z -> {
+            double half = 228 - Math.abs(z) * 0.56;
+            return new double[]{-half, half};
+        };
+        land(-100, 100, deck, 0, 5, 0xFF1C1830, 0xFF30F0FF);
+        int neon = (now / 500) % 2 == 0 ? 0xFF8A3CFF : 0xFF7430E0;
+        for (int i = -5; i <= 5; i++) slab(i * 34 - 0.8, -96, i * 34 + 0.8, 96, 0.15, neon);
+        for (int i = -2; i <= 2; i++) slab(-170, i * 34 - 0.8, 170, i * 34 + 0.8, 0.16, neon);
+        for (int side = -1; side <= 1; side += 2) {
+            solid(side * 250 - 40, -14, -24, side * 250 + 40, -8, 24, 0xFF4A4470); // docking arms
+            for (int k = 0; k < 4; k++) { // solar panels
+                solid(side * 262 - 26, -10, -96 + k * 52, side * 262 + 26, -8, -52 + k * 52, 0xFF2A5AD0);
+            }
+            s.box(side * 150, 30, -108, 6, 64, 6, 0xFF8C93A6);
+            s.box(side * 150, 66, -108, 12, 12, 12, (now / 300 + side) % 2 == 0 ? 0xFFFF3050 : 0xFF30F0FF);
+        }
+        for (int k = 0; k < 7; k++) { // control tower
+            double wide = 90 - Math.abs(k - 3) * 18;
+            s.box(0, 10 + k * 10, -132, wide, 10, 30, k == 3 ? 0xFF30F0FF : 0xFF4A4470);
+        }
+    }
+}

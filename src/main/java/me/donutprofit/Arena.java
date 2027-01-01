@@ -6,13 +6,16 @@ import net.minecraft.client.gui.GuiGraphics;
 
 import java.util.*;
 
-/** The 24 games in 3D. The winner is already chosen; these only show it. */
+/** The 50 games in 3D. The winner is already chosen; these only show it. */
 final class Arena {
     // in the same order as Games.NAMES: how long each game lasts, and how many it shows at once
     static final int[] SECONDS = {20, 22, 20, 35, 35, 24, 30, 35, 28, 26, 35, 35,
-            32, 32, 40, 24, 38, 36, 34, 36, 34, 30, 38, 26};
-    static final int[] CAPS = {32, 48, 48, 14, 48, 48, 12, 30, 36, 48, 36, 36,
-            24, 36, 36, 12, 30, 36, 36, 36, 36, 36, 12, 24};
+            32, 32, 40, 24, 38, 36, 34, 36, 34, 30, 38, 26,
+            35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35};
+    static final int[] CAPS = {32, 48, 48, 14, 60, 48, 12, 30, 36, 48, 60, 60, 60, 60, 60, 12,
+            60, 60, 60, 60, 60, 60, 12, 24, 60, 60, 60, 60, 60, 60, 60, 60,
+            60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60,
+            60, 60};
     static final int[] COLORS = {0xFF8B5CF6, 0xFFEF4444, 0xFFF59E0B, 0xFF10B981,
             0xFF3B82F6, 0xFFEC4899, 0xFF14B8A6, 0xFFF97316};
     static final double TAU = Math.PI * 2;
@@ -118,11 +121,18 @@ final class Arena {
         return a + (b - a) * t;
     }
 
+    /** The viewer's own zoom, set with the scroll wheel. */
+    static double viewZoom = 1;
+
+    static void scrollZoom(double notches) {
+        viewZoom = Math.max(0.35, Math.min(2.2, viewZoom * Math.pow(1.12, notches)));
+    }
+
     /** Sets the view; once somebody has won it closes in on them. */
     static void camera(double yaw, double pitch, double zoom, double lx, double ly, double lz,
                                double wx, double wy, double wz) {
         double t = ease(done);
-        s.camera(lerp(yaw, yaw * 0.3, t), lerp(pitch, 0.25, t), lerp(zoom * 0.9, Math.max(zoom, 1.9), t),
+        s.camera(lerp(yaw, yaw * 0.3, t), lerp(pitch, 0.25, t), lerp(zoom * 0.9, Math.max(zoom, 1.9), t) * viewZoom,
                 lerp(lx, wx, t), lerp(ly, wy + 5, t), lerp(lz, wz, t));
     }
 
@@ -130,7 +140,11 @@ final class Arena {
         return new Scene3D.Pose().move(px, py, pz).turnY(yaw).scale(size, size, size);
     }
 
+    /** How big people are next to their surroundings. */
+    static final double PEOPLE = 0.72;
+
     static void figure(int i, Scene3D.Pose pose, double walk, double raise) {
+        pose.scale(PEOPLE, PEOPLE, PEOPLE);
         s.player(names.get(i), pose, walk, raise, lostArm(i));
         if (!hurt(i)) return;
         UNNAMED.put(i, pose.at(0, 39, 0));

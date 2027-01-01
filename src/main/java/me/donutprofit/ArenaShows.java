@@ -182,7 +182,7 @@ final class ArenaShows {
             s.block(new Scene3D.Pose().move(px[i], 0, pz[i]), -pad / 2, 0, -pad / 2, pad / 2, i == front ? 7 : 4,
                     pad / 2, i == front ? 0xFFFFF3A0 : color(i));
             stand(i, px[i], i == front ? 7 : 4, pz[i], Math.sin(turn + i * step) * 0.5, size, 0);
-            tag(i, px[i], 38 * size + 8, pz[i], false);
+            tag(i, px[i], 38 * Arena.PEOPLE * size + 8, pz[i], false);
         }
         double bob = Math.sin(now / 150.0) * 3;
         for (int k = 0; k < 4; k++) { // the big arrow over the front
@@ -251,7 +251,7 @@ final class ArenaShows {
             s.box(px, 9 + lift, 17, 8, 8, 2, mine ? 0xFFFFF6C0 : GOLD);
             if (done > 0 && k != target) continue;
             stand(i, px, 17 + lift, 0, 0, mine ? 1.2 : 0.95, 0);
-            tag(i, px, mine ? 64 : 52, 0, mine);
+            tag(i, px, mine ? 53 : 41, 0, mine);
         }
         s.glow(0, 30, -10, 46, shining, 0.6 + tense * 0.4);
         double bob = Math.sin(now / 150.0) * 2.5;
@@ -446,8 +446,8 @@ final class ArenaShows {
             stand(i, d[i], jump, pz, Math.PI / 2, done > 0 && i == winner ? 1.05 : Math.max(0.85, Math.min(1.05, gap / 18)),
                     p > 0 && p < 1 ? swing(i) * 1.7 : 0);
             s.box(d[i], 35 + jump, pz, 4, 4, 4, color(i));
-            if (i == leader && p > 0.01) tag(i, d[i], 44 + jump, pz, true);
-            else if (done > 0 && i == winner) tag(i, d[i], 44, pz, true);
+            if (i == leader && p > 0.01) tag(i, d[i], 33 + jump, pz, true);
+            else if (done > 0 && i == winner) tag(i, d[i], 33, pz, true);
         }
         Games.click(leader * 100 + (int) (p * 20));
         s.flush();
@@ -527,7 +527,7 @@ final class ArenaShows {
             double dance = on ? 0 : Math.abs(Math.sin(now / 200.0 + i)) * 3 * (1 - tense);
             figure(i, at(px, 2 + lift + dance, pz, Math.sin(now / 300.0 + i) * (on ? 0.1 : 0.4), size * (on ? 1.15 : 1)),
                     on ? 0 : swing(i) * 0.5, on ? 2.6 : (beat + i) % 4 == 0 ? 1.6 : 0);
-            tag(i, px, 38 * size + 10 + lift, pz, on);
+            tag(i, px, 38 * Arena.PEOPLE * size + 10 + lift, pz, on);
         }
         s.ball(0, 96, -60, 13, 0xFFC8D0E8);
         double[] ball = s.project(0, 96, -60), foot = s.project(tx, 2, tz);
@@ -647,7 +647,7 @@ final class ArenaShows {
                 }
             }
             stand(i, px, py + 1, 6, 0, Math.max(0.75, scale), 0);
-            tag(i, px, py + 44, 6, i == leader);
+            tag(i, px, py + 33, 6, i == leader);
         }
         Games.click((int) (p * 90));
         s.flush();

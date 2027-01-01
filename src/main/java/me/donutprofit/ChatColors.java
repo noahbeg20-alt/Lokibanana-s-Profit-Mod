@@ -22,7 +22,8 @@ public final class ChatColors {
         int name = Settings.nameColorOn ? Settings.nameColor : -1;
         int sent = Settings.sentColorOn ? Settings.sentColor : -1;
         int got = Settings.gotColorOn ? Settings.gotColor : -1;
-        if (name < 0 && sent < 0 && got < 0 && Settings.friends.isEmpty()) return message;
+        if (name < 0 && sent < 0 && got < 0 && Settings.friends.isEmpty()
+                && !message.getString().contains("tax")) return message;
 
         // split into plain characters, each remembering its style
         StringBuilder text = new StringBuilder();

@@ -24,6 +24,12 @@ final class CinemaScreen extends Screen {
     }
 
     @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        Arena.scrollZoom(scrollY); // down zooms out
+        return true;
+    }
+
+    @Override
     public boolean isPauseScreen() {
         return false;
     }
@@ -31,6 +37,7 @@ final class CinemaScreen extends Screen {
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
         Games.cinema(g, width, height);
+        g.drawString(font, "Scroll to zoom " + Math.round(Arena.viewZoom * 100) + "%", 6, height - 16, Ui.DIM);
     }
 
     @Override

@@ -157,7 +157,7 @@ final class ArenaTricks {
                         gold ? 0xFFFFD700 : 0xFF8A8590);
                 boolean scared = top - level < 12 && done == 0;
                 stand(i, px, top + 0.5, pz, Math.sin(now / 500.0 + i) * 0.4, size, scared ? swing(i) : 0);
-                tag(i, px, top + 38 * size, pz, scared);
+                tag(i, px, top + 38 * Arena.PEOPLE * size, pz, scared);
                 if (scared) halo(px, level + 3, pz, 22 * size, 0xFFD040, 0.8);
             } else {
                 splat(i, px, level, pz);
@@ -254,7 +254,7 @@ final class ArenaTricks {
             disc(px, 0.8, pz, 11 * size, 0x60000000);
             double yaw = duck ? Math.sin(now / 60.0) * 0.4 : Math.max(-0.5, Math.min(0.5, (cx - px) / 260));
             stand(i, px, py, pz, done > 0 ? 0 : yaw, size, (up || duck) && done == 0 ? swing(i) : 0);
-            tag(i, px, py + 38 * size, pz, up || near < 18);
+            tag(i, px, py + 38 * Arena.PEOPLE * size, pz, up || near < 18);
         }
         if (done == 0) {
             double sway = Math.sin(now / 180.0) * (reach < rest - 5 ? 0.5 : 2);
@@ -344,7 +344,7 @@ final class ArenaTricks {
             halo(0, 26, 96, 44, 0xFFE060, 1);
             disc(0, 2.8, 112, 15, 0x60000000);
             stand(winner, 0, 2 + Math.sin(out * Math.PI) * 30, 112, (1 - out) * TAU * 2, lerp(0.5, 1.25, out), 0);
-            tag(winner, 0, 47, 112, true);
+            tag(winner, 0, 37, 112, true);
             splat(winner, 0, 22, 112);
         }
         s.flush();
@@ -429,7 +429,7 @@ final class ArenaTricks {
             double px = (i - (n - 1) / 2.0) * gap;
             boolean under = i == over && done == 0 && q > 0.5;
             stand(i, px, 0, 4, 0, Math.min(1.1, gap / 23), under ? swing(i) : 0);
-            if (done > 0 && i == winner) tag(i, px, 38, 14, true); // ten names side by side would collide
+            if (done > 0 && i == winner) tag(i, px, 28, 14, true); // ten names side by side would collide
         }
         if (done == 0) {
             for (int k = 7; k >= 1; k--) { // tail
@@ -537,7 +537,7 @@ final class ArenaTricks {
             double size = Math.min(1.1, gap / 23);
             stand(i, px + (slipping ? Math.sin(now / 30.0) * 1.5 : 0), top ? 530 : up[i], -2, top ? 0 : Math.PI,
                     size, p > 0 && p < 1 ? swing(i) * (slipping ? 2.4 : 1.6) : 0);
-            tag(i, px, (top ? 530 : up[i]) + 36 * size, -2, i == leader);
+            tag(i, px, (top ? 530 : up[i]) + 36 * Arena.PEOPLE * size, -2, i == leader);
         }
         s.flush();
         if (done > 0) for (int i = 0; i < 3; i++) {

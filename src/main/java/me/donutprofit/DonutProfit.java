@@ -45,7 +45,11 @@ public class DonutProfit implements ClientModInitializer {
         int at = 0;
         for (Payments.Event e : events) {
             while (at < h.points.size() && h.points.get(at).time() < e.time()) at++;
-            if (at < h.points.size() && h.points.get(at).time() - e.time() < 2000) out.add(h.points.get(at));
+            if (at < h.points.size() && h.points.get(at).time() - e.time() < 2000) {
+                // start from the balance before the first payment, so that one shows as a step too
+                if (out.isEmpty() && at > 0) out.add(h.points.get(at - 1));
+                out.add(h.points.get(at));
+            }
         }
         if (out.isEmpty()) out.add(h.points.get(h.points.size() - 1));
         lineEvents = events.size();
@@ -62,6 +66,7 @@ public class DonutProfit implements ClientModInitializer {
         return payments(Minecraft.getInstance()).since(sessionTime);
     }
     private static Double candidate;
+    private static final Balance balance = new Balance();
     private static int stableTicks;
     private static boolean openGraph;
 
@@ -110,6 +115,7 @@ public class DonutProfit implements ClientModInitializer {
             Music.tick();
             Lyrics.update();
             Auctions.tick();
+            AuctionHost.tick();
         });
 
         ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
@@ -127,6 +133,7 @@ public class DonutProfit implements ClientModInitializer {
                         Popups.drawOnScreen(graphics);
                         Giveaway.drawOnScreen(graphics);
                         if (!(Minecraft.getInstance().screen instanceof HudScreen)) Auctions.hud(graphics, false);
+                        if (!(Minecraft.getInstance().screen instanceof HudScreen)) AuctionHost.hud(graphics, false);
                         if (!(Minecraft.getInstance().screen instanceof HudScreen)) Lyrics.hud(graphics, false);
                     }
                 });
@@ -163,10 +170,12 @@ public class DonutProfit implements ClientModInitializer {
     private static void onMessage(String text) {
         Minecraft mc = Minecraft.getInstance();
         if (onDonut(mc)) payments(mc).read(text);
+        AuctionHost.chat(text);
     }
 
     /** A payment moves the graph straight away, without waiting for the sidebar. */
     static void paymentMoved(double amount) {
+        balance.counted(amount);
         if (current == null) return;
         current = Math.max(0, current + amount);
         history(Minecraft.getInstance()).add(current);
@@ -186,6 +195,7 @@ public class DonutProfit implements ClientModInitializer {
         if (mc.level == null || !onDonut(mc)) {
             candidate = null;
             stableTicks = 0;
+            balance.forget();
             return;
         }
         Double money = Money.find(sidebar(mc));
@@ -198,6 +208,8 @@ public class DonutProfit implements ClientModInitializer {
         // Wait 2 seconds so a half-loaded scoreboard isn't recorded.
         if (++stableTicks != 40) return;
         current = money;
+        double missed = balance.seen(money);
+        if (missed != 0) payments(mc).adjust(missed);
                 History h = history(mc);
         if (h.points.isEmpty() || h.points.get(h.points.size() - 1).money() != money) h.add(money);
     }
@@ -268,10 +280,10 @@ public class DonutProfit implements ClientModInitializer {
         // a soft light behind the card that breathes: green while you're up, red while you're down
         int light = streakSide ? StreakCard.color() : (sessionProfit() < 0 ? Ui.RED : Ui.GREEN) & 0xFFFFFF;
         double breathe = 0.8 + 0.2 * Math.sin(time / 450.0);
-        for (int i = 1; i <= 10; i++) {
-            double fade = (11 - i) / 10.0;
-            int alpha = (int) (150 * fade * fade * breathe);
-            Ui.outline(g, -i, -i, w + i * 2, h + i * 2, 6 + i, alpha << 24 | light);
+        for (int i = 0; i < 5; i++) { // five plain rings: this is drawn every frame, so it must be cheap
+            double fade = (5 - i) / 5.0;
+            int alpha = (int) (130 * fade * fade * breathe);
+            Ui.ring(g, -i * 2 - 2, -i * 2 - 2, w + i * 4 + 4, h + i * 4 + 4, 5 + i * 2, alpha << 24 | light);
         }
         Ui.round(g, 0, 0, w, h, 0xB0101214);
         Ui.outline(g, 0, 0, w, h, 0xC0000000 | light);

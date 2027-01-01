@@ -173,6 +173,17 @@ final class Auctions {
         return Double.parseDouble(times == 1 ? t : t.substring(0, t.length() - 1)) * times;
     }
 
+    /** What one of an item is worth, as you said, or 0. */
+    static double worthOf(String id) {
+        return worth().getOrDefault(id, 0.0);
+    }
+
+    static void setWorth(String id, double each) {
+        Map<String, Double> map = worth();
+        map.put(id, each);
+        keep(map);
+    }
+
     private static void askPrice(MenuScreen m, String id, String name, double now) {
         m.ask("Price of 1 " + name, "e.g. 5000, 250k or 1.5m", now > 0 ? String.valueOf((long) now) : "", t -> {
             double price = parse(t);

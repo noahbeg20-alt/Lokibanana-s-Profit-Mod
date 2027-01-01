@@ -15,6 +15,9 @@ final class ChatPaint {
     private static final Pattern WERE = Pattern.compile(LEAD + "You were paid " + MONEY + " by " + NAME);
     private static final Pattern BRACKETS = Pattern.compile("^<" + NAME + ">");
 
+    private static final Pattern TAX = Pattern.compile("\\+?\\$\\s?\\d[\\d,.]*\\s?[KMBTkmbt]?\\s+tax\\b");
+    private static final int YELLOW = 0xFFFF55;
+
     /** name, sent and got are colours as 0xRRGGBB, or -1 when switched off. */
     static int[] colors(String line, Collection<String> online, int name, int sent, int got) {
         int[] out = new int[line.length()];
@@ -38,6 +41,8 @@ final class ChatPaint {
             if (money >= 0) fill(out, m, "money", money);
             break;
         }
+        Matcher tax = TAX.matcher(line); // tax you paid is always yellow
+        while (tax.find()) Arrays.fill(out, tax.start(), tax.end(), YELLOW);
         return out;
     }
 

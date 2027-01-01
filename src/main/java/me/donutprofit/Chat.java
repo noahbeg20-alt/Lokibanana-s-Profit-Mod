@@ -56,7 +56,9 @@ final class Chat {
 
     private static void message(int p, int id, String user, String text) {
         Minecraft.getInstance().execute(() -> {
-            if (run[p] == id) Giveaway.chat(p, user, text);
+            if (run[p] != id) return;
+            Giveaway.chat(p, user, text);
+            AuctionHost.stream(user, text);
         });
     }
 

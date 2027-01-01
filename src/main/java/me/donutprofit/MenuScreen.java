@@ -34,11 +34,11 @@ final class MenuScreen extends Screen {
     private int sub; // Money pages: 0 Payments, 1 Stats, 2 Pop-ups, 3 Sound
     private int design = 2; // which page under Style
     private int giveawayPage; // 0 Setup, 1 Box, 2 Games
-    private EditBox twitchBox, youtubeBox, commandBox, auctionBox;
+    private EditBox twitchBox, youtubeBox, commandBox, auctionBox, itemBox;
     private final int[] mouse = new int[2];
 
     MenuScreen(History history) {
-        super(Component.literal("Donut Profit"));
+        super(Component.literal("Loki's Visual Mod"));
         this.history = history;
     }
 
@@ -64,6 +64,7 @@ final class MenuScreen extends Screen {
         youtubeBox = field(Settings.youtube, "YouTube @name", 100, t -> Settings.youtube = t);
         commandBox = field(Settings.command, "!join", 20, t -> Settings.command = t.replace(" ", ""));
         auctionBox = field(Auctions.query, "Search an item...", 40, t -> Auctions.query = t);
+        itemBox = field(AuctionMenu.filter, "Search items", 40, t -> AuctionMenu.filter = t);
     }
 
     private EditBox field(String value, String hint, int max, java.util.function.Consumer<String> change) {
@@ -84,7 +85,7 @@ final class MenuScreen extends Screen {
 
     @Override
     public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
-        if (tab == 5 && getFocused() == auctionBox && (event.key() == 257 || event.key() == 335)) { // Enter
+        if (tab == 5 && getFocused() == auctionBox && (event.key() == 257 || event.key() == 335) && AuctionMenu.page == 7) { // Enter
             Auctions.search();
             return true;
         }
@@ -128,7 +129,7 @@ final class MenuScreen extends Screen {
         return super.mouseClicked(event, doubled);
     }
 
-    /** The player's own skin, turning slowly, with their name above. */
+    /** The player's own skin, turning slowly and waving, with their name above. */
     private void skin(GuiGraphics g, int x, int y, int w, int h) {
         Minecraft mc = Minecraft.getInstance();
         Ui.round(g, x, y, w, h, Ui.CARD);
@@ -142,8 +143,10 @@ final class MenuScreen extends Screen {
         int top = y + 22, bottom = y + h - 6;
         float scale = 0.97F * Math.min(bottom - top, w * 2) / 2.125F;
         float spin = (System.currentTimeMillis() % 7200) / 20F;
-        Ui.skin(g, skin.model() == PlayerModelType.SLIM ? slim : wide,
-                skin.body().texturePath(), scale, spin, x, top, x + w, bottom);
+        PlayerModel model = skin.model() == PlayerModelType.SLIM ? slim : wide;
+        // waving: the right arm is held up and swung from side to side (the sleeve goes with it)
+        model.rightArm.zRot = 2.55F + 0.4F * (float) Math.sin(System.currentTimeMillis() % 100_000 / 130.0);
+        Ui.skin(g, model, skin.body().texturePath(), scale, spin, x, top, x + w, bottom);
     }
 
     /** One row per player: what they paid you, what you paid them, and the difference. */
@@ -307,24 +310,34 @@ final class MenuScreen extends Screen {
         }
     }
 
+    private int gamesPage; // 24 games to a page
+
     private void games(GuiGraphics g, int x, int y, int w) {
         int col = (w - 12) / 4;
-        for (int i = 0; i < Games.NAMES.length; i++) {
-            int game = i;
-            int bx = x + (i % 4) * (col + 4), by = y + 23 + (i / 4) * 16;
-            button(g, bx, by, col, "    " + Games.NAMES[i], Games.game == i, () -> {
+        int pages = (Games.NAMES.length + 23) / 24;
+        gamesPage = Math.floorMod(gamesPage, pages);
+        for (int i = gamesPage * 24; i < Math.min(Games.NAMES.length, gamesPage * 24 + 24); i++) {
+            int game = i, slot = i % 24;
+            int bx = x + (slot % 4) * (col + 4), by = y + 23 + (slot / 4) * 16;
+            button(g, bx, by, col, "", Games.game == i, () -> {
                 if (Games.play(game)) Minecraft.getInstance().setScreen(new CinemaScreen(this));
             });
-            Icons.draw(g, i, bx + 5, by + 3, 1, 0xFFFFD23F);
+            Icons.draw(g, i, bx + 2, by + 1, 24, 12);
+            g.drawString(font, Games.NAMES[i], bx + 28, by + 3, Ui.TEXT, false);
         }
-        int third = (w - 4) / 2;
+        int third = (w - 8) / 3;
+        button(g, x + (third + 4) * 2, y + 121, third, "More Games " + (gamesPage + 1) + "/" + pages, false,
+                () -> gamesPage++);
         button(g, x, y + 121, third, "Test Mode: " + onOff(Games.test), Games.test, () -> Games.test = !Games.test);
         button(g, x + third + 4, y + 121, third, "Blood: " + onOff(Settings.blood), Settings.blood, () -> {
             Settings.blood = !Settings.blood;
             Settings.save();
         });
-        g.drawString(font, Games.test ? "Testing with 12 made-up players" : "Entries: " + Giveaway.entries.size(),
-                x, y + 142, Games.test ? Ui.GREEN : Ui.TEXT);
+        if (Games.test) {
+            button(g, x, y + 138, 150, "Test players: " + Games.testPlayers, false, Games::nextTestSize);
+        } else {
+            g.drawString(font, "Entries: " + Giveaway.entries.size(), x, y + 142, Ui.TEXT);
+        }
         if (Games.game >= 0) {
             button(g, x + w - 60, y + 138, 60, "Watch", false,
                     () -> Minecraft.getInstance().setScreen(new CinemaScreen(this)));
@@ -515,11 +528,21 @@ final class MenuScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (tab == 1 && sub == 0) scroll -= (int) Math.signum(scrollY);
-        if (tab == 5) Auctions.scroll(-(int) Math.signum(scrollY));
+        if (tab == 5) {
+            if (AuctionMenu.page == 7) Auctions.scroll(-(int) Math.signum(scrollY));
+            else AuctionMenu.scroll(-(int) Math.signum(scrollY));
+        }
         return true;
     }
 
     void hit(int x, int y, int w, int h, Runnable action) {
+        hits.add(new Hit(x, y, w, h, action));
+    }
+
+    /** A big card that can be clicked. */
+    void tile(GuiGraphics g, int x, int y, int w, int h, boolean on, Runnable action) {
+        boolean hover = mouse[0] >= x && mouse[0] < x + w && mouse[1] >= y && mouse[1] < y + h;
+        Ui.round(g, x, y, w, h, on ? Ui.PURPLE : hover ? Ui.PURPLE_HOVER : Ui.CARD);
         hits.add(new Hit(x, y, w, h, action));
     }
 
@@ -546,6 +569,42 @@ final class MenuScreen extends Screen {
         Ui.offsetX = Ui.offsetY = 0F;
     }
 
+    private static final int IMPACT = 2; // its place in LyricStyle.FONTS
+
+    /** The mod's name, glowing, with the colours running through it and a light sweeping underneath. */
+    private void logo(GuiGraphics g, int mid, int y) {
+        long time = System.currentTimeMillis();
+        word(g, "LOKI'S", mid, y, 1.7F, time, 0);
+        word(g, "VISUAL MOD", mid, y + 17, 1F, time, 6);
+        for (int i = 0; i < 60; i++) { // the underline, brightest where the light is passing
+            double far = Math.abs(i / 60.0 - (time % 2200 / 2200.0 * 1.6 - 0.3));
+            int alpha = (int) (60 + 195 * Math.max(0, 1 - far * 4));
+            g.fill(mid - 30 + i, y + 28, mid - 29 + i, y + 29, alpha << 24 | LyricStyle.neon(time / 3000.0 + i / 120.0));
+        }
+    }
+
+    /** One word of the logo, letter by letter so each can have its own colour. */
+    private void word(GuiGraphics g, String text, int mid, int y, float scale, long time, int from) {
+        var whole = Lyrics.styled(text, IMPACT);
+        float wide = font.width(whole);
+        scale = Math.min(scale, 66 / Math.max(1, wide)); // never into the page beside it
+        g.pose().pushMatrix();
+        g.pose().translate(mid - wide * scale / 2, y);
+        g.pose().scale(scale, scale);
+        int at = 0;
+        for (int i = 0; i < text.length(); i++) {
+            var letter = Lyrics.styled(text.substring(i, i + 1), IMPACT);
+            int color = LyricStyle.neon(time / 3000.0 - (from + i) / 18.0);
+            for (int[] off : new int[][]{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}) { // glow
+                g.drawString(font, letter, at + off[0], off[1], 0x48000000 | color, false);
+            }
+            g.drawString(font, letter, at + 1, 1, 0xC0000000, false);
+            g.drawString(font, letter, at, 0, 0xFF000000 | color, false);
+            at += font.width(letter);
+        }
+        g.pose().popMatrix();
+    }
+
     private void drawMenu(GuiGraphics g, int mouseX, int mouseY, float delta) {
         hits.clear();
         search.visible = tab == 1 && sub == 0;
@@ -556,17 +615,18 @@ final class MenuScreen extends Screen {
                 h = Math.min(220, (int) (height * 100F / Settings.menuScale) - 8);
         int x = (width - w) / 2, y = (height - h) / 2;
         Ui.round(g, x, y, w, h, Ui.PANEL);
-        g.drawString(font, "Lokibanana's", x + 5, y + 4, Ui.TEXT);
-        g.drawString(font, "Profit Mod", x + 5, y + 13, Ui.TEXT);
+        logo(g, x + 38, y + 5);
+        int gap = Math.max(12, Math.min(15, (h - 72) / 7)); // tabs close up on a short menu
 
-        button(g, x + 6, y + 24, 52, "Home", tab == 0, () -> tab = 0);
-        button(g, x + 6, y + 40, 52, "Money", tab == 1, () -> tab = 1);
-        button(g, x + 6, y + 56, 52, "Style", tab == 3, () -> tab = 3);
+        button(g, x + 6, y + 36, 52, "Home", tab == 0, () -> tab = 0);
+        button(g, x + 6, y + 36 + gap * 1, 52, "Money", tab == 1, () -> tab = 1);
+        button(g, x + 6, y + 36 + gap * 2, 52, "Giveaway", tab == 4, () -> tab = 4);
         button(g, x + 6, y + h - 20, 52, "Close", false, this::onClose);
 
-        button(g, x + 6, y + 72, 52, "Giveaway", tab == 4, () -> tab = 4);
-        button(g, x + 6, y + 88, 52, "Auctions", tab == 5, () -> tab = 5);
-        button(g, x + 6, y + 104, 52, "Music", tab == 6, () -> tab = 6);
+        button(g, x + 6, y + 36 + gap * 3, 52, "Auctions", tab == 5, () -> tab = 5);
+        button(g, x + 6, y + 36 + gap * 4, 52, "Music", tab == 6, () -> tab = 6);
+        button(g, x + 6, y + 36 + gap * 5, 52, "Skins", tab == 7, () -> tab = 7);
+        button(g, x + 6, y + 36 + gap * 6, 52, "Style", tab == 3, () -> tab = 3);
         button(g, x + 6, y + h - 36, 52, "Settings", tab == 2, () -> tab = 2); // always at the bottom
         for (EditBox box : List.of(twitchBox, youtubeBox, commandBox)) {
             box.visible = tab == 4 && giveawayPage == 0;
@@ -574,18 +634,33 @@ final class MenuScreen extends Screen {
         }
 
         int cx = x + 76, cw = w - 82;
-        auctionBox.visible = tab == 5;
+        auctionBox.visible = tab == 5 && AuctionMenu.page == 7;
+        itemBox.visible = tab == 5 && AuctionMenu.page == 0;
+        if (!itemBox.visible && getFocused() == itemBox) setFocused(null);
         if (!auctionBox.visible && getFocused() == auctionBox) setFocused(null);
         if (tab == 5) {
-            place(g, auctionBox, cx, y + 6, cw - 124, delta);
-            button(g, cx + cw - 120, y + 6, 58, "Search", false, Auctions::search);
-            button(g, cx + cw - 58, y + 6, 58, "Held Item", false, () -> {
+            AuctionMenu.tabs(this, g, font, cx, y + 6, cw);
+            if (AuctionMenu.page != 7) {
+                if (itemBox.visible) {
+                    int[] at = AuctionMenu.search(cx, y + 24, cw);
+                    place(g, itemBox, at[0], at[1], at[2], delta);
+                }
+                AuctionMenu.draw(this, g, font, cx, y + 24, cw, y + h - 4, mouseX, mouseY);
+                return;
+            }
+            place(g, auctionBox, cx, y + 24, cw - 124, delta);
+            button(g, cx + cw - 120, y + 24, 58, "Search", false, Auctions::search);
+            button(g, cx + cw - 58, y + 24, 58, "Held Item", false, () -> {
                 var player = Minecraft.getInstance().player;
                 if (player == null || player.getMainHandItem().isEmpty()) return;
                 auctionBox.setValue(player.getMainHandItem().getHoverName().getString());
                 Auctions.search();
             });
-            Auctions.draw(this, g, font, cx, y + 24, cw, y + h - 4, mouseX, mouseY);
+            Auctions.draw(this, g, font, cx, y + 42, cw, y + h - 4, mouseX, mouseY);
+            return;
+        }
+        if (tab == 7) {
+            Skins.page(this, g, font, cx, y + 6, cw, y + h - 4);
             return;
         }
         if (tab == 6) {
@@ -687,29 +762,28 @@ final class MenuScreen extends Screen {
             min = Math.min(min, q.money());
             max = Math.max(max, q.money());
         }
-        String latest = Money.format(p.get(p.size() - 1).money());
+        String latest = Ui.plus(p.get(p.size() - 1).money());
         g.drawString(font, latest, cx + cw - 6 - font.width(latest), top + 5, Ui.GREEN);
         // amounts down the left side, the line to the right of them
-        int axis = Math.max(font.width(Money.format(max)), font.width(Money.format(min))) + 4;
+        int axis = Math.max(font.width(Ui.plus(max)), font.width(Ui.plus(min))) + 4;
         int gx = cx + 6 + axis, gy = top + 18, gw = cw - 12 - axis, gh = bottom - gy - 14;
-        for (int i = 0; i < 3; i++) g.fill(gx, gy + i * (gh - 1) / 2, gx + gw, gy + i * (gh - 1) / 2 + 1, 0x20FFFFFF);
-        g.drawString(font, Money.format(max), cx + 6, gy + 1, Ui.DIM);
-        if (max > min) g.drawString(font, Money.format(min), cx + 6, gy + gh - 10, Ui.DIM);
+        g.drawString(font, Ui.plus(max), cx + 6, gy + 1, Ui.DIM);
+        if (max > min) g.drawString(font, Ui.plus(min), cx + 6, gy + gh - 10, Ui.DIM);
         Ui.graph(g, p, gx, gy, gw, gh);
 
         // the line goes wherever the mouse is put, and stays there
         if (mouseX >= gx - 3 && mouseX < gx + gw + 3 && mouseY >= gy && mouseY < gy + gh) {
             cursor = Math.max(0, Math.min(1, (mouseX - gx) / (double) Math.max(1, gw - 1)));
         }
-        double at = cursor * (p.size() - 1);
-        int a = (int) at, b = Math.min(p.size() - 1, a + 1);
+        double at = cursor * p.size();
         double value = Ui.valueAt(p, at);
-        long time = at - a > 0.825 ? p.get(b).time() : p.get(a).time(); // switches halfway up the step
+        long time = p.get(Math.min(p.size() - 1, (int) at)).time();
         int dotX = gx + (int) Math.round(cursor * (gw - 1)), dotY = Ui.graphY(p, value, gy, gh);
-        g.fill(dotX, gy, dotX + 1, gy + gh, Ui.PURPLE_HOVER);
-        Ui.round(g, dotX - 2, dotY - 2, 5, 5, Ui.PURPLE);
+        g.fill(dotX, gy, dotX + 1, gy + gh, 0x90FFFFFF);
+        g.fill(dotX - 3, dotY - 3, dotX + 4, dotY + 4, Ui.TEXT);
+        g.fill(dotX - 2, dotY - 2, dotX + 3, dotY + 3, Ui.GREEN);
         String date = DATE.format(Instant.ofEpochMilli(time));
-        label(g, "Bal " + Money.format(value), date, dotX, dotY, gx, gy, gw, gh);
+        label(g, "Bal " + Ui.plus(value), date, dotX, dotY, gx, gy, gw, gh);
         g.drawString(font, "Since " + DATE.format(Instant.ofEpochMilli(p.get(0).time())), gx, bottom - 11, Ui.DIM);
     }
 

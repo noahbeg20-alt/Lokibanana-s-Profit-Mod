@@ -18,6 +18,8 @@ final class Settings {
     static String twitch = "", youtube = "", command = "!join";
     static int giveawayStyle = 0, giveawayCorner = 1;
     static boolean blood = true;
+    static int character = 0; // the goofy character picked on the Skins tab
+    static boolean wearing = false;
     static int endSky = -1;
     static boolean nameColorOn, sentColorOn, gotColorOn;
     static int nameColor = 0x5599FF, sentColor = 0xFF5555, gotColor = 0x55FF55;
@@ -30,6 +32,8 @@ final class Settings {
     static int lyricOffset = 0; // milliseconds
     static float lyricX = -1F, lyricY = -1F;
     static int lyricFont = 0, lyricColor = 0xFFFFFF, lyricIn = 12, lyricOut = 6, lyricSize = 150;
+    static int lyricMode = 0, lyricArea = 0, lyricHold = 0; // hold: tenths of a second, 0 is automatic
+    static boolean lyricTilt = false;
     static boolean lyricGlow = true, lyricBox = false, lyricAround = false, lyricCaps = true, auctionGrid = true;
     static String pinned = ""; // the auction search kept on screen
     static float pinX = 0F, pinY = 0.4F;
@@ -93,6 +97,8 @@ final class Settings {
             giveawayStyle = Math.floorMod(Integer.parseInt(p.getProperty("giveawayStyle", "0")), 4);
             giveawayCorner = Math.floorMod(Integer.parseInt(p.getProperty("giveawayCorner", "1")), 5);
             blood = Boolean.parseBoolean(p.getProperty("blood", "true"));
+            character = Math.floorMod(Integer.parseInt(p.getProperty("character", "0")), Skins.NAMES.length);
+            wearing = Boolean.parseBoolean(p.getProperty("wearing", "false"));
             endSky = Math.clamp(Integer.parseInt(p.getProperty("endSky", "-1")), -1, 7);
             nameColorOn = Boolean.parseBoolean(p.getProperty("nameColorOn", "false"));
             nameColor = Integer.parseInt(p.getProperty("nameColor", String.valueOf(0x5599FF))) & 0xFFFFFF;
@@ -123,7 +129,11 @@ final class Settings {
             lyricColor = Math.max(-2, Integer.parseInt(p.getProperty("lyricColor", "" + 0xFFFFFF)));
             lyricIn = Math.floorMod(Integer.parseInt(p.getProperty("lyricIn", "12")), LyricStyle.ANIMS.length);
             lyricOut = Math.floorMod(Integer.parseInt(p.getProperty("lyricOut", "6")), LyricStyle.ANIMS.length);
-            lyricSize = Math.clamp(Integer.parseInt(p.getProperty("lyricSize", "150")), 75, 250);
+            lyricSize = Math.clamp(Integer.parseInt(p.getProperty("lyricSize", "150")), 50, 600);
+            lyricMode = Math.floorMod(Integer.parseInt(p.getProperty("lyricMode", "0")), LyricWords.MODES.length);
+            lyricArea = Math.floorMod(Integer.parseInt(p.getProperty("lyricArea", "0")), LyricWords.AREAS.length);
+            lyricHold = Math.clamp(Integer.parseInt(p.getProperty("lyricHold", "0")), 0, 300);
+            lyricTilt = Boolean.parseBoolean(p.getProperty("lyricTilt", "false"));
             lyricGlow = Boolean.parseBoolean(p.getProperty("lyricGlow", "true"));
             lyricBox = Boolean.parseBoolean(p.getProperty("lyricBox", "false"));
             lyricAround = Boolean.parseBoolean(p.getProperty("lyricAround", "false"));
@@ -175,6 +185,8 @@ final class Settings {
             p.setProperty("gameLength", String.valueOf(gameLength));
             p.setProperty("giveawayStyle", String.valueOf(giveawayStyle));
             p.setProperty("giveawayCorner", String.valueOf(giveawayCorner));
+            p.setProperty("character", String.valueOf(character));
+            p.setProperty("wearing", String.valueOf(wearing));
             p.setProperty("blood", String.valueOf(blood));
             p.setProperty("endSky", String.valueOf(endSky));
             p.setProperty("nameColorOn", String.valueOf(nameColorOn));
@@ -207,6 +219,10 @@ final class Settings {
             p.setProperty("lyricIn", String.valueOf(lyricIn));
             p.setProperty("lyricOut", String.valueOf(lyricOut));
             p.setProperty("lyricSize", String.valueOf(lyricSize));
+            p.setProperty("lyricMode", String.valueOf(lyricMode));
+            p.setProperty("lyricArea", String.valueOf(lyricArea));
+            p.setProperty("lyricHold", String.valueOf(lyricHold));
+            p.setProperty("lyricTilt", String.valueOf(lyricTilt));
             p.setProperty("lyricGlow", String.valueOf(lyricGlow));
             p.setProperty("lyricBox", String.valueOf(lyricBox));
             p.setProperty("lyricCaps", String.valueOf(lyricCaps));

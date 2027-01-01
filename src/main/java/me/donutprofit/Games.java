@@ -18,7 +18,9 @@ final class Games {
     static final String[] NAMES = {"Wheel", "Case", "Slots", "Race", "Knockout",
             "Spotlight", "Rockets", "Lava", "Claw", "Lottery",
             "Bomb", "Meteors", "Balloons", "Lightning", "Sumo", "Plinko", "Shark", "UFO",
-            "Anvils", "Tornado", "Freeze", "Laser", "Climb", "Cards"};
+            "Anvils", "Tornado", "Freeze", "Laser", "Climb", "Cards",
+            "Train", "Bulls", "Boulder", "Traffic", "Minecart", "Roller", "Piano", "Stomp", "Icicles", "Axes", "Fist", "Crates", "Candy",
+            "Zombies", "Kraken", "Quicksand", "Blackhole", "Flytrap", "Dragon", "Bees", "Bats", "Piranhas", "Geyser", "Cannons", "Sawmill", "Fireworks"};
     private static final int[] COLORS = {0xFF8B5CF6, 0xFFEF4444, 0xFFF59E0B, 0xFF10B981,
             0xFF3B82F6, 0xFFEC4899, 0xFF14B8A6, 0xFFF97316};
     private static long length = 10_000; // fixed when a game starts
@@ -27,6 +29,8 @@ final class Games {
     static int game = -1;
     static boolean test; // try games with made-up names; nobody wins anything
     private static boolean testing;
+    static final int[] TEST_SIZES = {12, 25, 50, 100, 500};
+    static int testPlayers = 50; // how many made-up names a test game gets
     private static final long INTRO = 3_000;
     private static long revealedAt;
     private static final String[] SAMPLES = {"Steve", "Alex", "Lokibanana", "Notch", "Herobrine", "Creeper",
@@ -46,7 +50,9 @@ final class Games {
             "entity.lightning_bolt.impact", "block.note_block.snare", "block.note_block.chime",
             "entity.generic.splash", "block.beacon.activate",
             "block.anvil.land", "entity.phantom.flap", "block.glass.break", "block.beacon.deactivate",
-            "block.note_block.flute", "item.book.page_turn"};
+            "block.note_block.flute", "item.book.page_turn",
+            "block.note_block.bass", "block.note_block.basedrum", "block.note_block.basedrum", "block.note_block.bit", "block.note_block.cow_bell", "block.note_block.snare", "block.note_block.harp", "block.note_block.basedrum", "block.note_block.chime", "block.chain.place", "block.note_block.basedrum", "block.note_block.hat", "block.note_block.bell",
+            "block.note_block.bass", "block.note_block.flute", "block.sand.place", "block.note_block.pling", "block.note_block.xylophone", "block.note_block.didgeridoo", "block.note_block.guitar", "block.note_block.flute", "block.note_block.iron_xylophone", "block.note_block.banjo", "block.note_block.basedrum", "block.note_block.cow_bell", "block.note_block.chime"};
     private record Splat(int x, int y, long at, int key) {}
     private static final List<Splat> SPLATS = new ArrayList<>();
     private static final Set<Integer> HIT = new HashSet<>();
@@ -92,7 +98,7 @@ final class Games {
         }
         if (now >= nextAmbient) {
             nextAmbient = now + 350 + RANDOM.nextInt(550);
-            String[] noises = switch (game) {
+            String[] noises = game >= Extra.FIRST ? Extra.sounds(game) : switch (game) {
                 case 10 -> new String[]{"entity.tnt.primed", "entity.generic.explode"};
                 case 11 -> new String[]{"entity.blaze.shoot", "entity.generic.explode", "block.fire.ambient"};
                 case 13 -> new String[]{"entity.lightning_bolt.thunder", "weather.rain.above"};
@@ -122,7 +128,11 @@ final class Games {
             double age = (System.currentTimeMillis() - s.at) / 1000.0, t = Math.min(0.9, age);
             int fade = (int) (255 * Math.max(0, Math.min(1, 2.2 - age)));
             if (fade < 8) continue;
-            int px = x + s.x, py = y + s.y;
+            g.pose().pushMatrix(); // the blood shrinks and grows with the viewer's zoom
+            g.pose().translate(x + s.x, y + s.y);
+            float size0 = (float) Math.min(1.5, Arena.viewZoom);
+            g.pose().scale(size0, size0);
+            int px = 0, py = 0;
             int dark = (fade * 3 / 4) << 24 | 0x700000, bright = fade << 24 | 0xA80000;
             g.fill(px - 5, py - 2, px + 6, py + 3, dark);
             g.fill(px - 2, py - 5, px + 3, py + 6, dark);
@@ -135,6 +145,7 @@ final class Games {
                 int size = 1 + r.nextInt(3);
                 g.fill(dx, dy, dx + size, dy + size, i % 3 == 0 ? dark : bright);
             }
+            g.pose().popMatrix();
         }
     }
 
@@ -152,7 +163,7 @@ final class Games {
     static boolean play(int which) {
         if (playing()) return false;
         if (!test && (Giveaway.running || Giveaway.entries.isEmpty())) return false;
-        List<String> all = test ? new ArrayList<>(List.of(SAMPLES)) : new ArrayList<>(Giveaway.entries.values());
+        List<String> all = test ? samples(testPlayers) : new ArrayList<>(Giveaway.entries.values());
         List<String> eligible = new ArrayList<>(all);
         if (!test && all.size() > 1) eligible.remove(Giveaway.winner); // a redraw gives someone else
         names = all;
@@ -169,6 +180,21 @@ final class Games {
         startAt = System.currentTimeMillis() + INTRO;
         if (!testing) Giveaway.winner = null; // keep it off the screen box until the reveal
         return true;
+    }
+
+    static void nextTestSize() {
+        int i = 0;
+        while (i < TEST_SIZES.length - 1 && TEST_SIZES[i] != testPlayers) i++;
+        testPlayers = TEST_SIZES[(i + 1) % TEST_SIZES.length];
+    }
+
+    /** Made-up names: the plain ones first, then the same with numbers on. */
+    static List<String> samples(int count) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            out.add(SAMPLES[i % SAMPLES.length] + (i < SAMPLES.length ? "" : String.valueOf(i / SAMPLES.length + 1)));
+        }
+        return out;
     }
 
     static void skip() {
@@ -251,7 +277,7 @@ final class Games {
         String title = (testing ? "TEST - " : "") + NAMES[game].toUpperCase(Locale.ROOT);
         if (now < startAt) {
             long left = startAt - now;
-            Icons.draw(g, game, width / 2 - 28, height / 2 - 60, 8, color(game));
+            Icons.draw(g, game, width / 2 - 56, height / 2 - 62, 112, 56);
             g.drawCenteredString(font, title, width / 2, height / 2 + 6, Ui.TEXT);
             g.drawCenteredString(font, names.size() + " players", width / 2, height / 2 + 18, Ui.DIM);
             float size = 3F + (left % 1000) / 500F;

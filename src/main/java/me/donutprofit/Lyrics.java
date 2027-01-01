@@ -122,7 +122,7 @@ final class Lyrics {
         return Component.literal(text).withStyle(style);
     }
 
-    private static int colour() {
+    static int colour() {
         if (Settings.lyricColor == LyricStyle.NEON) return LyricStyle.neon(System.currentTimeMillis() / 1600.0);
         if (Settings.lyricColor != LyricStyle.RAINBOW) return Settings.lyricColor;
         return java.awt.Color.HSBtoRGB(System.currentTimeMillis() % 3000 / 3000F, 0.7F, 1F) & 0xFFFFFF;
@@ -133,8 +133,8 @@ final class Lyrics {
     }
 
     /** One lyric line centred on (cx, cy), in the chosen font, moving as asked. */
-    private static void line(GuiGraphics g, Font font, String words, float cx, float cy, int room, float scale,
-                             int anim, float p, boolean leaving, int rgb, boolean glow) {
+    static void line(GuiGraphics g, Font font, String words, float cx, float cy, int room, float scale,
+                     int anim, float p, boolean leaving, int rgb, boolean glow, float tilt) {
         LyricStyle.Move m = LyricStyle.move(anim, p, leaving);
         if (Settings.lyricCaps) words = words.toUpperCase(java.util.Locale.ROOT);
         long time = System.currentTimeMillis();
@@ -160,6 +160,7 @@ final class Lyrics {
         if (letters <= 0) return;
         g.pose().pushMatrix();
         g.pose().translate(cx + m.dx() + jx, cy + m.dy() + jy);
+        if (tilt != 0) g.pose().rotate(tilt);
         fit *= pulse;
         g.pose().scale(fit * Math.max(0.01F, m.sx()), fit * Math.max(0.01F, m.sy()));
         if (anim == 9 && p < 1) { // wave: letter by letter
@@ -180,7 +181,16 @@ final class Lyrics {
                 g.drawString(font, shown, -width / 2 + apart, -3, see(m.alpha() * 0.7F, 0x00E5FF), false);
             }
             if (Settings.lyricColor == LyricStyle.NEON && rgb != 0xBBBBBB) {
-                neon(g, font, shown, -width / 2, -4, font.width(shown), m.alpha(), glow, time);
+                if (tilt != 0) { // clipping cannot turn, so colour it letter by letter
+                    int x = -width / 2;
+                    for (char c : words.substring(0, Math.min(letters, words.length())).toCharArray()) {
+                        Component letter = styled(String.valueOf(c), Settings.lyricFont);
+                        text(g, font, letter, x, -4, LyricStyle.neon(x / 90.0 - time / 900.0), m.alpha(), glow);
+                        x += font.width(letter);
+                    }
+                } else {
+                    neon(g, font, shown, -width / 2, -4, font.width(shown), m.alpha(), glow, time);
+                }
             } else {
                 text(g, font, shown, -width / 2, -4, rgb, m.alpha(), glow);
             }
@@ -227,27 +237,20 @@ final class Lyrics {
         }
     }
 
-    /** The old line leaves, then the new one arrives. "age" is how long ago the new one started. */
-    private static void swap(GuiGraphics g, Font font, String old, String sung, long age, float cx, float cy,
-                             int room, float scale) {
-        int out = Settings.lyricOut == 0 || old.isEmpty() ? 0 : 170;
-        if (age < out) {
-            line(g, font, old, cx, cy, room, scale, Settings.lyricOut, age / (float) out, true, colour(),
-                    Settings.lyricGlow);
-        } else {
-            line(g, font, sung, cx, cy, room, scale, Settings.lyricIn, (age - out) / 260F, false, colour(),
-                    Settings.lyricGlow);
-        }
+    /** How wide some words are in the chosen font. */
+    static int width(Font font, String words) {
+        if (Settings.lyricCaps) words = words.toUpperCase(java.util.Locale.ROOT);
+        return font.width(styled(words, Settings.lyricFont));
     }
 
     // ---------------------------------------------------------------- the menu pages
 
-    private static int sub; // 0 Player, 1 Presets, 2 Font, 3 Look
-    private static final String[] PAGES = {"Player", "Presets", "Fonts", "Look"};
+    private static int sub; // 0 Player, 1 Presets, 2 Font, 3 Look, 4 Entrance
+    private static final String[] PAGES = {"Player", "Presets", "Fonts", "Look", "Entrance"};
 
     static void page(MenuScreen m, GuiGraphics g, Font font, int x, int y, int w, int bottom) {
-        int quarter = (w - 12) / 4;
-        for (int i = 0; i < 4; i++) {
+        int quarter = (w - 16) / 5;
+        for (int i = 0; i < 5; i++) {
             int page = i;
             m.button(g, x + i * (quarter + 4), y, quarter, PAGES[i], sub == i, () -> sub = page);
         }
@@ -260,18 +263,78 @@ final class Lyrics {
             return;
         }
         preview(g, font, x, y + 18, w);
-        if (sub == 1) presets(m, g, x, y + 62, w);
+        if (sub == 4) entrance(m, g, font, x, y + 62, w);
+        else if (sub == 1) presets(m, g, x, y + 62, w);
         else look(m, g, font, x, y + 62, w);
     }
+
+    private static final List<Music.Line> SAMPLE = List.of(new Music.Line(0, "Feel the rush right now"),
+            new Music.Line(2600, "Hold on tighter"), new Music.Line(5200, ""));
 
     /** Sample lines going round, so every choice can be seen without a song. */
     private static void preview(GuiGraphics g, Font font, int x, int y, int w) {
         Ui.round(g, x, y, w, 40, 0xE0000000);
-        String[] samples = {"Feel the rush right now", "Hold on tighter"};
-        long time = System.currentTimeMillis();
-        int i = (int) (time / 2200 % 2);
-        swap(g, font, samples[1 - i], samples[i], time % 2200, x + w / 2F, y + 20, w - 16,
-                Settings.lyricSize / 100F);
+        float scale = Math.min(150, Settings.lyricSize) / 150F;
+        g.enableScissor(x, y, x + w, y + 40);
+        LyricShow.draw(g, font, SAMPLE, System.currentTimeMillis() % 5200,
+                new LyricShow.Area(x, y, w, 40, x + w / 2F, y + 20, w - 16), scale);
+        g.disableScissor();
+    }
+
+    private static void entrance(MenuScreen m, GuiGraphics g, Font font, int x, int y, int w) {
+        int quarter = (w - 12) / 4;
+        for (int i = 0; i < LyricWords.MODES.length; i++) {
+            int mode = i;
+            m.button(g, x + i % 4 * (quarter + 4), y + i / 4 * 17, quarter, LyricWords.MODES[i],
+                    Settings.lyricMode == i, () -> {
+                        Settings.lyricMode = mode;
+                        Settings.save();
+                    });
+        }
+        int half = (w - 4) / 2;
+        m.button(g, x, y + 38, half, "Where: " + LyricWords.AREAS[Settings.lyricArea], false, () -> {
+            Settings.lyricArea = (Settings.lyricArea + 1) % LyricWords.AREAS.length;
+            Settings.save();
+        });
+        m.button(g, x + half + 4, y + 38, half, "Tilted Words: " + (Settings.lyricTilt ? "On" : "Off"),
+                Settings.lyricTilt, () -> {
+                    Settings.lyricTilt = !Settings.lyricTilt;
+                    Settings.save();
+                });
+        // how long words stay up, in tenths of a second
+        m.button(g, x, y + 56, 24, "-", false, () -> stay(Settings.lyricHold - 2));
+        String stays = Settings.lyricHold == 0 ? "Stays: Auto" : String.format("Stays: %.1fs", Settings.lyricHold / 10.0);
+        m.button(g, x + 28, y + 56, half - 56, stays, false, () -> m.ask("How long words stay",
+                "Seconds, e.g. 1.5 (0 = auto)", String.valueOf(Settings.lyricHold / 10.0), t -> {
+                    try {
+                        double seconds = Double.parseDouble(t.trim().replace("s", ""));
+                        if (!(seconds >= 0 && seconds <= 30)) return false;
+                        stay((int) Math.round(seconds * 10));
+                        return true;
+                    } catch (NumberFormatException e) {
+                        return false;
+                    }
+                }));
+        m.button(g, x + half - 24, y + 56, 24, "+", false, () -> stay(Settings.lyricHold + 2));
+        sizer(m, g, font, x + half + 4, y + 56, half);
+        g.drawString(font, "How each word comes on and goes off is picked in Look.", x, y + 76, Ui.DIM);
+    }
+
+    private static void stay(int tenths) {
+        Settings.lyricHold = Math.clamp(tenths, 0, 300);
+        Settings.save();
+    }
+
+    private static void sizer(MenuScreen m, GuiGraphics g, Font font, int x, int y, int w) {
+        m.button(g, x, y, 24, "-", false, () -> resize(Settings.lyricSize - 25));
+        m.button(g, x + 28, y, w - 56, "Size " + Settings.lyricSize + "%", false, () -> m.ask("Lyrics size",
+                "Percent, 50 to 600", String.valueOf(Settings.lyricSize), t -> {
+                    String digits = t.replace("%", "").trim();
+                    if (!digits.matches("\\d{1,3}")) return false;
+                    resize(Integer.parseInt(digits));
+                    return true;
+                }));
+        m.button(g, x + w - 24, y, 24, "+", false, () -> resize(Settings.lyricSize + 25));
     }
 
     private static void presets(MenuScreen m, GuiGraphics g, int x, int y, int w) {
@@ -335,9 +398,7 @@ final class Lyrics {
             Settings.lyricAround = !Settings.lyricAround;
             Settings.save();
         });
-        m.button(g, x + half + 4, y + 36, 24, "-", false, () -> resize(-10));
-        g.drawCenteredString(font, "Size " + Settings.lyricSize + "%", x + half + 4 + half / 2, y + 39, Ui.TEXT);
-        m.button(g, x + w - 24, y + 36, 24, "+", false, () -> resize(10));
+        sizer(m, g, font, x + half + 4, y + 36, half);
 
         int step = w / (LyricStyle.COLORS.length + 2);
         for (int i = 0; i < LyricStyle.COLORS.length; i++) {
@@ -371,8 +432,8 @@ final class Lyrics {
                 }));
     }
 
-    private static void resize(int by) {
-        Settings.lyricSize = Math.clamp(Settings.lyricSize + by, 75, 250);
+    private static void resize(int percent) {
+        Settings.lyricSize = Math.clamp(percent, 50, 600);
         Settings.save();
     }
 
@@ -439,8 +500,8 @@ final class Lyrics {
 
     /** Left, top, width and height of the on-screen lyrics. */
     static int[] box(int screenWidth, int screenHeight) {
-        int w = Math.min(280, screenWidth - 8);
-        int h = Math.round(16 * Settings.lyricSize / 100F) + (Settings.lyricAround ? 24 : 4);
+        int w = Math.min(Math.round(280 * Math.max(1, Settings.lyricSize / 150F)), screenWidth - 8);
+        int h = Math.min(screenHeight / 2, Math.round(16 * Settings.lyricSize / 100F) + (Settings.lyricAround ? 24 : 4));
         if (Settings.lyricX >= 0) {
             return new int[]{Math.round(Settings.lyricX * (screenWidth - w)),
                     Math.round(Settings.lyricY * (screenHeight - h)), w, h};
@@ -448,30 +509,32 @@ final class Lyrics {
         return new int[]{(screenWidth - w) / 2, screenHeight - 66 - h, w, h}; // above the hotbar
     }
 
-    /** The line being sung, optionally with its neighbours. A sample is shown while editing the HUD. */
+    /** The words being sung, shown the chosen way. A sample is shown while editing the HUD. */
     static void hud(GuiGraphics g, boolean sample) {
-        String before = "Line before", old = "", sung = "Your lyrics show here", after = "Line after";
-        long age = 10_000;
-        if (!sample) {
-            List<Music.Line> now = lines;
-            if (!Settings.music || !Settings.lyricsHud || now.isEmpty() || Music.title.isEmpty()) return;
-            long time = at();
-            int i = Music.current(now, time);
-            old = i > 0 ? now.get(i - 1).text() : "";
-            before = old;
-            sung = i >= 0 ? now.get(i).text() : "";
-            after = i + 1 < now.size() ? now.get(i + 1).text() : "";
-            age = i >= 0 ? time - now.get(i).at() : 10_000;
-        }
         Font font = Minecraft.getInstance().font;
         int[] b = box(g.guiWidth(), g.guiHeight());
         float cx = b[0] + b[2] / 2F, cy = b[1] + b[3] / 2F, scale = Settings.lyricSize / 100F;
-        if (Settings.lyricBox) Ui.round(g, b[0], b[1], b[2], b[3], 0x70000000);
-        if (Settings.lyricAround) {
-            line(g, font, before, cx, b[1] + 7, b[2] - 8, 0.85F, 0, 1, false, 0xBBBBBB, false);
-            line(g, font, after, cx, b[1] + b[3] - 7, b[2] - 8, 0.85F, 0, 1, false, 0xBBBBBB, false);
+        if (sample) {
+            if (Settings.lyricBox) Ui.round(g, b[0], b[1], b[2], b[3], 0x70000000);
+            line(g, font, "Your lyrics show here", cx, cy, b[2] - 8, scale, 0, 1, false, colour(),
+                    Settings.lyricGlow, 0);
+            return;
         }
-        swap(g, font, old, sung, age, cx, cy, b[2] - 8, scale);
+        List<Music.Line> now = lines;
+        if (!Settings.music || !Settings.lyricsHud || now.isEmpty() || Music.title.isEmpty()) return;
+        long time = at();
+        int i = Music.current(now, time);
+        // the box and the lines around only make sense when a whole line sits in one place
+        if (Settings.lyricMode == LyricWords.LINE && Settings.lyricArea == LyricWords.MY_SPOT) {
+            if (Settings.lyricBox) Ui.round(g, b[0], b[1], b[2], b[3], 0x70000000);
+            if (Settings.lyricAround) {
+                String before = i > 0 ? now.get(i - 1).text() : "", after = i + 1 < now.size() ? now.get(i + 1).text() : "";
+                line(g, font, before, cx, b[1] - 6, b[2] - 8, 0.85F, 0, 1, false, 0xBBBBBB, false, 0);
+                line(g, font, after, cx, b[1] + b[3] + 6, b[2] - 8, 0.85F, 0, 1, false, 0xBBBBBB, false, 0);
+            }
+        }
+        LyricShow.draw(g, font, now, time,
+                new LyricShow.Area(0, 0, g.guiWidth(), g.guiHeight(), cx, cy, b[2] - 8), scale);
     }
 
     private Lyrics() {}
