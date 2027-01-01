@@ -23,11 +23,11 @@ final class MenuScreen extends Screen {
             DateTimeFormatter.ofPattern("d MMM HH:mm").withZone(ZoneId.systemDefault());
     private final History history;
     private final List<Hit> hits = new ArrayList<>();
-    private int tab, scroll; // tab: 0 Home, 1 Money, 2 Settings
+    private int tab, scroll; // tab: 0 Home, 1 Money, 2 Settings, 3 Design
     private PlayerModel wide, slim;
     private EditBox search;
     private String query = "";
-    private boolean stats;
+    private int sub; // Money pages: 0 Payments, 1 Stats, 2 Pop-ups, 3 Sound
     private final int[] mouse = new int[2];
 
     MenuScreen(History history) {
@@ -118,6 +118,79 @@ final class MenuScreen extends Screen {
         }
     }
 
+    private void popups(GuiGraphics g, int x, int y, int w) {
+        int half = (w - 4) / 2;
+        button(g, x, y, half, "Show Pop-up: " + onOff(Settings.popups), Settings.popups, () -> {
+            Settings.popups = !Settings.popups;
+            Settings.save();
+        });
+        button(g, x + half + 4, y, half, "From: " + Money.format(Popups.MINIMUMS[Settings.popupMin]), false, () -> {
+            Settings.popupMin = (Settings.popupMin + 1) % Popups.MINIMUMS.length;
+            Settings.save();
+        });
+
+        Ui.round(g, x, y + 18, w, 52, Ui.CARD); // live preview
+        Popups.draw(g, "Lokibanana", 100e6, x + w / 2,
+                y + (Settings.popupStyle == 5 ? 22 : 29), 1F, w);
+
+        int third = (w - 8) / 3;
+        for (int i = 0; i < Popups.STYLES.length; i++) {
+            int style = i;
+            button(g, x + (i % 3) * (third + 4), y + 74 + (i / 3) * 17, third, Popups.STYLES[i],
+                    Settings.popupStyle == i, () -> {
+                        Settings.popupStyle = style;
+                        Settings.save();
+                    });
+        }
+
+        button(g, x, y + 127, half, "Comes In With: " + Popups.ANIMS[Settings.popupAnim], false, () -> {
+            Settings.popupAnim = (Settings.popupAnim + 1) % Popups.ANIMS.length;
+            Settings.save();
+        });
+        button(g, x + half + 4, y + 127, half, "Stays For: " + Popups.SECONDS[Settings.popupSecs] + "s", false, () -> {
+            Settings.popupSecs = (Settings.popupSecs + 1) % Popups.SECONDS.length;
+            Settings.save();
+        });
+        button(g, x, y + 144, w, "Transparent Box: " + onOff(Settings.popupClear), Settings.popupClear, () -> {
+            Settings.popupClear = !Settings.popupClear;
+            Settings.save();
+        });
+    }
+
+    private void sounds(GuiGraphics g, int x, int y, int w) {
+        int half = (w - 4) / 2;
+        button(g, x, y, half, "Sound: " + onOff(Settings.sound), Settings.sound, () -> {
+            Settings.sound = !Settings.sound;
+            Settings.save();
+        });
+        button(g, x + half + 4, y, half, "From: " + Money.format(Sounds.MINIMUMS[Settings.soundMin]), false, () -> {
+            Settings.soundMin = (Settings.soundMin + 1) % Sounds.MINIMUMS.length;
+            Settings.save();
+        });
+
+        button(g, x, y + 18, 30, "-", false, () -> volume(-10));
+        button(g, x + w - 30, y + 18, 30, "+", false, () -> volume(10));
+        g.drawCenteredString(font, "Volume: " + Settings.volume + "%", x + w / 2, y + 21, Ui.TEXT);
+
+        int col = (w - 12) / 4;
+        for (int i = 0; i < Sounds.ALL.length; i++) {
+            int choice = i;
+            button(g, x + (i % 4) * (col + 4), y + 38 + (i / 4) * 17, col, Sounds.ALL[i][0],
+                    Settings.soundChoice == i, () -> {
+                        Settings.soundChoice = choice;
+                        Settings.save();
+                        Sounds.play(); // hear it as you pick
+                    });
+        }
+        button(g, x, y + 126, w, "Test Sound", false, Sounds::play);
+    }
+
+    private static void volume(int change) {
+        Settings.volume = Math.clamp(Settings.volume + change, 10, 100);
+        Settings.save();
+        Sounds.play();
+    }
+
     private void stats(GuiGraphics g, int x, int y, int w) {
         Payments payments = DonutProfit.payments(Minecraft.getInstance());
         ZoneId zone = ZoneId.systemDefault();
@@ -172,28 +245,38 @@ final class MenuScreen extends Screen {
         }
     }
 
+    /** A black box beside a point: balance in green, then the date. Kept inside the graph. */
+    private void label(GuiGraphics g, String money, String date, int px, int py, int gx, int gy, int gw, int gh) {
+        int w = Math.max(font.width(money), font.width(date)) + 8;
+        int x = px + 6 + w <= gx + gw ? px + 6 : px - 6 - w; // flip sides near the right edge
+        int y = Math.max(gy, Math.min(py - 11, gy + gh - 22));
+        Ui.round(g, x, y, w, 22, 0xF0000000);
+        g.drawString(font, money, x + 4, y + 3, Ui.GREEN);
+        g.drawString(font, date, x + 4, y + 13, Ui.TEXT);
+    }
+
     private void column(GuiGraphics g, String text, int right, int y, int color) {
         g.drawString(font, text, right - font.width(text), y, color);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (tab == 1 && !stats) scroll -= (int) Math.signum(scrollY);
+        if (tab == 1 && sub == 0) scroll -= (int) Math.signum(scrollY);
         return true;
     }
 
     private void button(GuiGraphics g, int x, int y, int w, String label, boolean on, Runnable action) {
-        boolean hover = mouse[0] >= x && mouse[0] < x + w && mouse[1] >= y && mouse[1] < y + 18;
-        Ui.round(g, x, y, w, 18, on ? Ui.PURPLE : hover ? Ui.PURPLE_HOVER : Ui.CARD);
-        g.drawString(font, label, x + (w - font.width(label)) / 2, y + 5, Ui.TEXT, false);
-        hits.add(new Hit(x, y, w, 18, action));
+        boolean hover = mouse[0] >= x && mouse[0] < x + w && mouse[1] >= y && mouse[1] < y + 14;
+        Ui.round(g, x, y, w, 14, on ? Ui.PURPLE : hover ? Ui.PURPLE_HOVER : Ui.CARD);
+        g.drawString(font, label, x + (w - font.width(label)) / 2, y + 3, Ui.TEXT, false);
+        hits.add(new Hit(x, y, w, 14, action));
     }
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
         super.render(g, mouseX, mouseY, delta);
         hits.clear();
-        search.visible = tab == 1 && !stats;
+        search.visible = tab == 1 && sub == 0;
         if (!search.visible && getFocused() == search) setFocused(null);
         mouse[0] = mouseX;
         mouse[1] = mouseY;
@@ -202,18 +285,30 @@ final class MenuScreen extends Screen {
         Ui.round(g, x, y, w, h, Ui.PANEL);
         g.drawString(font, "Donut Profit", x + 8, y + 8, Ui.TEXT);
 
-        button(g, x + 6, y + 26, 62, "Home", tab == 0, () -> tab = 0);
-        button(g, x + 6, y + 48, 62, "Money", tab == 1, () -> tab = 1);
-        button(g, x + 6, y + 70, 62, "Settings", tab == 2, () -> tab = 2);
-        button(g, x + 6, y + h - 24, 62, "Close", false, this::onClose);
+        button(g, x + 6, y + 24, 52, "Home", tab == 0, () -> tab = 0);
+        button(g, x + 6, y + 40, 52, "Money", tab == 1, () -> tab = 1);
+        button(g, x + 6, y + 56, 52, "Settings", tab == 2, () -> tab = 2);
+        button(g, x + 6, y + 72, 52, "Design", tab == 3, () -> tab = 3);
+        button(g, x + 6, y + h - 20, 52, "Close", false, this::onClose);
 
         int cx = x + 76, cw = w - 82;
         if (tab == 1) {
-            int half_ = (cw - 4) / 2;
-            button(g, cx, y + 6, half_, "Payments", !stats, () -> stats = false);
-            button(g, cx + half_ + 4, y + 6, half_, "Stats", stats, () -> stats = true);
-            if (stats) {
+            String[] pages = {"Payments", "Stats", "Pop-ups", "Sound"};
+            int third = (cw - 12) / 4;
+            for (int i = 0; i < 4; i++) {
+                int page = i;
+                button(g, cx + i * (third + 4), y + 6, third, pages[i], sub == i, () -> sub = page);
+            }
+            if (sub == 1) {
                 stats(g, cx, y + 28, cw);
+                return;
+            }
+            if (sub == 3) {
+                sounds(g, cx, y + 24, cw);
+                return;
+            }
+            if (sub == 2) {
+                popups(g, cx, y + 24, cw);
                 return;
             }
             Ui.round(g, cx, y + 28, cw, 18, Ui.CARD);
@@ -224,20 +319,29 @@ final class MenuScreen extends Screen {
             money(g, cx, y + 48, cw, h - 52);
             return;
         }
+        if (tab == 3) {
+            button(g, cx, y + 48, cw, "Move Hud", false,
+                    () -> Minecraft.getInstance().setScreen(new HudScreen(this)));
+            g.drawString(font, "Hud Size: " + Settings.scale + "%", cx, y + 12, Ui.TEXT);
+            int[] sizes = {50, 60, 70, 80, 90, 100};
+            int bw = (cw - 20) / sizes.length;
+            for (int i = 0; i < sizes.length; i++) {
+                int size = sizes[i];
+                button(g, cx + i * (bw + 4), y + 28, bw, size + "%", Settings.scale == size, () -> {
+                    Settings.scale = size;
+                    Settings.save();
+                });
+            }
+            return;
+        }
         if (tab == 2) {
             button(g, cx, y + 26, cw, "Money Hud: " + onOff(Settings.hud), false, () -> {
                 Settings.hud = !Settings.hud;
                 Settings.save();
             });
-            button(g, cx, y + 48, cw, "Hud Graph: " + onOff(Settings.hudGraph), false, () -> {
-                Settings.hudGraph = !Settings.hudGraph;
-                Settings.save();
-            });
-            button(g, cx, y + 70, cw, "Move Hud (Corner " + (Settings.corner + 1) + " Of 4)", false, () -> {
-                Settings.corner = (Settings.corner + 1) % 4;
-                Settings.save();
-            });
-            button(g, cx, y + 92, cw, "Reset Session", false, DonutProfit::resetSession);
+            button(g, cx, y + 44, cw, "Move Hud", false,
+                    () -> Minecraft.getInstance().setScreen(new HudScreen(this)));
+            button(g, cx, y + 62, cw, "Reset Session", false, DonutProfit::resetSession);
             return;
         }
 
@@ -246,7 +350,7 @@ final class MenuScreen extends Screen {
                 : p.isEmpty() ? null : p.get(p.size() - 1).money();
         double session = DonutProfit.sessionProfit();
         long ms = System.currentTimeMillis() - DonutProfit.sessionTime;
-        String perHour = DonutProfit.sessionStart == null || ms < 60_000 ? "-" : Ui.signed(session * 3_600_000 / ms);
+        String perHour = ms < 60_000 ? "-" : Ui.signed(session * 3_600_000 / ms);
 
         // the box ends just under the skin, with the reset button below it
         int skinH = Math.min(148, h - 34);
@@ -257,7 +361,8 @@ final class MenuScreen extends Screen {
         int half = (cw - 4) / 2;
         Ui.card(g, font, cx, y + 6, half, "This Session", Ui.signed(session), session < 0 ? Ui.RED : Ui.GREEN);
         Ui.card(g, font, cx + half + 4, y + 6, half, "Balance", now == null ? "-" : Money.format(now), Ui.TEXT);
-        double today = today(p, now);
+        double today = DonutProfit.payments(Minecraft.getInstance())
+                .since(LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() - 1);
         Ui.card(g, font, cx, y + 38, half, "Today", Ui.signed(today), today < 0 ? Ui.RED : Ui.GREEN);
         Ui.card(g, font, cx + half + 4, y + 38, half, "Per Hour", perHour,
                 perHour.startsWith("-$") ? Ui.RED : Ui.GREEN);
@@ -292,28 +397,21 @@ final class MenuScreen extends Screen {
             int dotY = gy + gh - 1 - (int) Math.round((value - floor) / range_ * (gh - 2));
             g.fill(mouseX, gy, mouseX + 1, gy + gh, Ui.PURPLE_HOVER);
             Ui.round(g, mouseX - 2, dotY - 2, 5, 5, Ui.PURPLE);
+            label(g, Money.format(value), DATE.format(Instant.ofEpochMilli(time)), mouseX, dotY, gx, gy, gw, gh);
             footer = (f > 0.001 && i != j ? "About " : "") + Money.format(value)
                     + " On " + DATE.format(Instant.ofEpochMilli(time));
+        }
+        if (!(mouseX >= gx && mouseX < gx + gw && mouseY >= gy && mouseY < gy + gh)) {
+            double latest = p.get(p.size() - 1).money();
+            double spread = max == min ? 2 : max - min, base = max == min ? min - 1 : min;
+            int endY = gy + gh - 1 - (int) Math.round((latest - base) / spread * (gh - 2));
+            label(g, Money.format(latest), DATE.format(Instant.ofEpochMilli(p.get(p.size() - 1).time())),
+                    gx + gw - 1, endY, gx, gy, gw, gh);
         }
         g.drawString(font, footer, gx, bottom - 11, Ui.DIM);
     }
 
     private static String onOff(boolean b) {
         return b ? "On" : "Off";
-    }
-
-    /** Change since the last reading before midnight, or since today's first reading. */
-    private static double today(List<History.Point> p, Double now) {
-        if (now == null || p.isEmpty()) return 0;
-        long midnight = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
-        double base = p.get(0).money();
-        for (History.Point q : p) {
-            if (q.time() < midnight) base = q.money();
-            else {
-                if (p.get(0).time() >= midnight) base = p.get(0).money();
-                break;
-            }
-        }
-        return now - base;
     }
 }

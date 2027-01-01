@@ -22,11 +22,13 @@ final class Payments {
 
     private static final String NAME = "(?<name>\\.?[A-Za-z0-9_]{1,16})";
     private static final String AMOUNT = "\\$\\s?(?<amount>\\d[\\d,]*(?:\\.\\d+)?)\\s?(?<unit>[KMBTkmbt]?)";
+    private static final String START = "^[^A-Za-z0-9_<:]*?";
+    private static final String END = "(?![A-Za-z0-9,]).*$";
     // Whole-line matches only, so a player typing a fake line in chat is ignored.
-    private static final Pattern GOT = Pattern.compile("^" + NAME + " paid you " + AMOUNT + "\\.?$");
-    private static final Pattern GOT_BY = Pattern.compile("^You were paid " + AMOUNT + " by " + NAME + "\\.?$");
-    private static final Pattern SENT = Pattern.compile("^You paid " + NAME + " " + AMOUNT
-            + "(?: \\(\\+\\$\\s?(?<tax>[\\d.,]+)\\s?(?<taxunit>[KMBTkmbt]?) tax\\))?\\.?$");
+    private static final Pattern GOT = Pattern.compile(START + NAME + " paid you " + AMOUNT + END);
+    private static final Pattern GOT_BY = Pattern.compile(START + "You were paid " + AMOUNT + " by " + NAME + END);
+    private static final Pattern SENT = Pattern.compile(START + "You paid " + NAME + " " + AMOUNT
+            + "(?: \\(\\+\\$\\s?(?<tax>[\\d.,]+)\\s?(?<taxunit>[KMBTkmbt]?) tax\\))?" + END);
 
     record Event(double amount, long time) {}
 
@@ -51,16 +53,32 @@ final class Payments {
         }
     }
 
+    /** Money received minus money paid after the given time. */
+    double since(long time) {
+        double total = 0;
+        for (Event e : events) {
+            if (e.time() > time) total += e.amount();
+        }
+        return total;
+    }
+
+    /** The latest messages with a $ in them, for /profit debug. */
+    final Deque<String> recent = new ArrayDeque<>();
+
     void read(String message) {
-        String text = message.replaceAll("§.", "").trim();
+        String text = message.replaceAll("§.", "").replace('\u00a0', ' ').replaceAll("\\s+", " ").trim();
+        if (text.contains("$")) {
+            recent.addLast(text);
+            if (recent.size() > 5) recent.removeFirst();
+        }
         Matcher m = GOT.matcher(text);
-        if (!m.matches()) m = GOT_BY.matcher(text);
-        if (m.matches()) {
+        if (!m.find()) m = GOT_BY.matcher(text);
+        if (m.find()) {
             record(m.group("name"), value(m.group("amount"), m.group("unit")));
             return;
         }
         m = SENT.matcher(text);
-        if (m.matches()) {
+        if (m.find()) {
             double total = value(m.group("amount"), m.group("unit"));
             if (m.group("tax") != null) total += value(m.group("tax"), m.group("taxunit"));
             record(m.group("name"), -total);
@@ -77,6 +95,10 @@ final class Payments {
     private void record(String name, double amount) {
         long time = System.currentTimeMillis();
         apply(name, amount, time);
+        if (amount > 0) {
+            Popups.show(name, amount);
+            Sounds.payment(amount);
+        }
         try {
             Files.writeString(file, name + "," + amount + "," + time + "\n", StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
