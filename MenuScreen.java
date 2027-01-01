@@ -301,11 +301,9 @@ final class MenuScreen extends Screen {
             });
             Icons.draw(g, i, bx + 5, by + 3, 1, 0xFFFFD23F);
         }
-        int third = (w - 8) / 3;
+        int third = (w - 4) / 2;
         button(g, x, y + 121, third, "Test Mode: " + onOff(Games.test), Games.test, () -> Games.test = !Games.test);
-        button(g, x + third + 4, y + 121, third, "Length: " + Values.time(Settings.gameSeconds), false,
-                () -> askTime("Each game lasts", Settings.gameSeconds, 3, 3600, v -> Settings.gameSeconds = v));
-        button(g, x + (third + 4) * 2, y + 121, third, "Blood: " + onOff(Settings.blood), Settings.blood, () -> {
+        button(g, x + third + 4, y + 121, third, "Blood: " + onOff(Settings.blood), Settings.blood, () -> {
             Settings.blood = !Settings.blood;
             Settings.save();
         });
@@ -317,6 +315,22 @@ final class MenuScreen extends Screen {
         } else if (Giveaway.running && !Games.test) {
             button(g, x + w - 90, y + 138, 90, "Close Entries", false, Giveaway::close);
         }
+        g.drawString(font, "Game length", x, y + 159, Ui.TEXT);
+        int[] times = {0, 20, 30, 40, 60, 120};
+        int left = x + 66, each = (w - 66 - 6 * 3) / 7;
+        boolean preset = false;
+        for (int i = 0; i < times.length; i++) {
+            int seconds = times[i];
+            preset |= Settings.gameLength == seconds;
+            button(g, left + i * (each + 3), y + 156, each, seconds == 0 ? "Auto" : Values.time(seconds),
+                    Settings.gameLength == seconds, () -> {
+                        Settings.gameLength = seconds;
+                        Settings.save();
+                    });
+        }
+        button(g, left + times.length * (each + 3), y + 156, each, preset ? "Other" : Values.time(Settings.gameLength),
+                !preset, () -> askTime("Game length (3s or more)", Math.max(3, Settings.gameLength), 3, 3600,
+                        v -> Settings.gameLength = v));
     }
 
     void ask(String title, String help, String start, java.util.function.Predicate<String> apply) {
