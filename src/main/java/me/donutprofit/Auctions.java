@@ -295,7 +295,7 @@ final class Auctions {
         for (String s : saved) {
             m.button(g, sx, y + 18, each, font.plainSubstrByWidth(s, each - 6), s.equalsIgnoreCase(searched), () -> {
                 query = s;
-                m.showQuery(s);
+               
                 search();
             });
             sx += each + 3;
