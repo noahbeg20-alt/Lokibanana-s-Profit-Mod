@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "donutprofit",
-  "version": "1.0.61",
+  "version": "1.0.68",
   "name": "Loki's Visual Mod",
   "description": "Session profit and all-time balance graph for DonutSMP.",
   "environment": "client",
