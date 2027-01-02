@@ -19,6 +19,25 @@ final class ChatGames {
             "trident", "crossbow", "totem", "emerald", "pumpkin", "melon", "cactus", "bamboo", "portal", "dragon",
             "fishing rod", "boat", "minecart", "torch", "ladder", "bed", "chest", "furnace", "sword", "shield",
             "apple", "cake", "cookie", "bee", "fox", "wolf", "cat", "pig", "cow", "sheep", "chicken", "horse"};
+    /** Things you can hold in the game and have a fair go at drawing. */
+    private static final String[] ITEMS = {"apple", "golden apple", "bread", "cake", "cookie", "carrot", "potato",
+            "melon slice", "pumpkin pie", "sweet berries", "cooked chicken", "steak", "egg", "sugar cane", "wheat",
+            "mushroom stew", "honey bottle", "milk bucket", "water bucket", "lava bucket", "bucket", "bowl",
+            "glass bottle", "potion", "sword", "pickaxe", "axe", "shovel", "hoe", "bow", "arrow", "crossbow",
+            "trident", "mace", "shield", "fishing rod", "shears", "flint and steel", "compass", "clock", "map",
+            "spyglass", "lead", "name tag", "saddle", "helmet", "chestplate", "leggings", "boots", "elytra",
+            "totem of undying", "ender pearl", "eye of ender", "firework rocket", "fire charge", "snowball",
+            "experience bottle", "enchanted book", "book and quill", "paper", "feather", "string", "stick", "bone",
+            "bone meal", "gunpowder", "leather", "slime ball", "blaze rod", "ghast tear", "spider eye",
+            "nether star", "diamond", "emerald", "gold ingot", "iron ingot", "netherite ingot", "coal",
+            "redstone dust", "amethyst shard", "brick", "crafting table", "furnace", "chest", "ender chest",
+            "shulker box", "anvil", "enchanting table", "brewing stand", "cauldron", "beacon", "bed", "door",
+            "ladder", "fence", "torch", "soul lantern", "campfire", "tnt", "cactus", "pumpkin", "jack o lantern",
+            "melon", "oak sapling", "poppy", "dandelion", "sunflower", "red mushroom", "cobweb", "end crystal",
+            "respawn anchor", "lightning rod", "bell", "jukebox", "music disc", "note block", "bookshelf",
+            "flower pot", "painting", "item frame", "armor stand", "sign", "boat", "minecart", "rail",
+            "hopper", "dispenser", "piston", "lever", "obsidian", "sea pickle", "turtle egg", "dragon egg",
+            "creeper head", "skeleton skull", "carved pumpkin", "snow golem", "goat horn", "brush", "wind charge"};
     private static final String[][] QUIZ = {
             {"How many obsidian does a nether portal need at least?", "10"},
             {"Which mob drops gunpowder and explodes?", "creeper"},
@@ -56,16 +75,18 @@ final class ChatGames {
     static final Set<Character> tried = new HashSet<>();
     static final List<int[]> strokes = new ArrayList<>(); // x0, y0, x1, y1 out of 1000, colour
     static long endsAt;
+    static boolean waiting; // draw and guess: the clock starts with the first line
     static int wrong;
     private static String[] accepted = {};
     private static int low = 1, high = 1000;
     private static final Random RANDOM = new Random();
 
     static boolean over() {
-        return !winner.isEmpty() || System.currentTimeMillis() >= endsAt;
+        return !winner.isEmpty() || !waiting && System.currentTimeMillis() >= endsAt;
     }
 
     static int secondsLeft() {
+        if (waiting) return 120;
         return (int) Math.max(0, (endsAt - System.currentTimeMillis() + 999) / 1000);
     }
 
@@ -77,9 +98,14 @@ final class ChatGames {
         strokes.clear();
         wrong = 0;
         endsAt = System.currentTimeMillis() + SECONDS * 1000L * (which == 0 || which == 3 ? 2 : 1);
+        waiting = which == 0;
         String word = WORDS[RANDOM.nextInt(WORDS.length)];
         switch (which) {
-            case 0 -> set("Guess what is being drawn!", word);
+            case 0 -> {
+                String old = answer, item = old;
+                while (item.equals(old)) item = ITEMS[RANDOM.nextInt(ITEMS.length)];
+                set("Guess the Minecraft item being drawn!", item);
+            }
             case 1 -> {
                 String[] q = QUIZ[RANDOM.nextInt(QUIZ.length)];
                 set(q[0], java.util.Arrays.copyOfRange(q, 1, q.length));
@@ -131,8 +157,16 @@ final class ChatGames {
         return out.toString().trim();
     }
 
+    /** The first line of a drawing starts the clock. */
+    static void drawing() {
+        if (!waiting) return;
+        waiting = false;
+        endsAt = System.currentTimeMillis() + 120_000;
+    }
+
+    /** An answer from somebody in the giveaway, without its "!". */
     static void chat(String user, String text) {
-        if (game < 0 || over()) return;
+        if (game < 0 || waiting || over()) return;
         String said = text.trim().toLowerCase(Locale.ROOT);
         if (said.isEmpty()) return;
         if (game == 3) {

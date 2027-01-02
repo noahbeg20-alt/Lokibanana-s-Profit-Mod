@@ -19,6 +19,8 @@ final class Chat {
             .followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(10)).build();
     private static final WebSocket[] sockets = new WebSocket[3];
     private static final int[] run = new int[3]; // goes up on every connect or disconnect
+    private static long retryAt; // TikTok: when to look for TikFinity again, 0 for not waiting
+    private static int heard; // TikTok messages since connecting
 
     static boolean on(int p) {
         return !status[p].equals("Off") && !status[p].startsWith("Failed");
@@ -30,6 +32,12 @@ final class Chat {
         if (sockets[p] != null) sockets[p].abort();
         sockets[p] = null;
         status[p] = "Off";
+        if (p == TIKTOK) { // remembered, so it connects by itself next time
+            retryAt = 0;
+            heard = 0;
+            Settings.tiktok = !wasOn;
+            Settings.save();
+        }
         if (wasOn) return;
         status[p] = "Connecting";
         if (p == TWITCH) {
@@ -52,6 +60,28 @@ final class Chat {
 
     private static void set(int p, int id, String text) {
         if (run[p] == id) status[p] = text;
+    }
+
+    /** The connection didn't open or has dropped. TikTok keeps trying; the others say so. */
+    private static synchronized void lost(int p, int id, String why) {
+        if (run[p] != id) return;
+        sockets[p] = null;
+        if (p == TIKTOK) {
+            status[p] = "Open TikFinity";
+            retryAt = System.currentTimeMillis() + 4000;
+        } else status[p] = why;
+    }
+
+    /** Every client tick: connect TikTok if it was on before, and try again until TikFinity is there. */
+    static synchronized void tick() {
+        if (!Settings.tiktok) return;
+        if (status[TIKTOK].equals("Off")) { // the game has only just started
+            status[TIKTOK] = "Connecting";
+            socket(TIKTOK, ++run[TIKTOK], "ws://localhost:21213/", null);
+        } else if (retryAt > 0 && System.currentTimeMillis() >= retryAt) {
+            retryAt = 0;
+            socket(TIKTOK, ++run[TIKTOK], "ws://localhost:21213/", null);
+        }
     }
 
     private static void message(int p, int id, String user, String text) {
@@ -90,17 +120,17 @@ final class Chat {
 
             @Override
             public CompletionStage<?> onClose(WebSocket ws, int code, String reason) {
-                set(p, id, "Failed: disconnected");
+                lost(p, id, "Failed: disconnected");
                 return null;
             }
 
             @Override
             public void onError(WebSocket ws, Throwable error) {
-                set(p, id, "Failed: disconnected");
+                lost(p, id, "Failed: disconnected");
             }
         }).whenComplete((ws, error) -> {
             synchronized (Chat.class) {
-                if (error != null) set(p, id, p == TIKTOK ? "Failed: open TikFinity" : "Failed: no connection");
+                if (error != null) lost(p, id, "Failed: no connection");
                 else if (run[p] == id) sockets[p] = ws;
                 else ws.abort();
             }
@@ -122,6 +152,7 @@ final class Chat {
             JsonObject o = JsonParser.parseString(json).getAsJsonObject();
             if (!o.get("event").getAsString().equals("chat")) return;
             JsonObject d = o.getAsJsonObject("data");
+            if (run[TIKTOK] == id) status[TIKTOK] = "Connected (" + ++heard + ")"; // proof chat is arriving
             message(TIKTOK, id, d.get("uniqueId").getAsString(), d.get("comment").getAsString());
         } catch (RuntimeException ignored) {
             // some other kind of event

@@ -224,7 +224,6 @@ final class ArenaSurvival {
         }
         String left = "Left: " + alive;
         g.fill(x + 3, y + 3, x + 11 + font.width(left), y + 15, 0xB0000000);
-        g.drawString(font, left, x + 7, y + 5, Ui.TEXT);
         Games.click(gone);
     }
 

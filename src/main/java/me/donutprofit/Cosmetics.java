@@ -113,11 +113,30 @@ public final class Cosmetics {
 
     /** One four-cornered piece on screen, a row of pixels at a time. */
     static void fill(GuiGraphics g, double[] x, double[] y, int color) {
+        // Most pieces are slanted boxes: one stretched square draws the whole of one, not a strip per row.
+        if (Math.abs(x[0] + x[2] - x[1] - x[3]) < 1.5 && Math.abs(y[0] + y[2] - y[1] - y[3]) < 1.5) {
+            double ux = x[1] - x[0], uy = y[1] - y[0], vx = x[3] - x[0], vy = y[3] - y[0];
+            if (ux * vy - uy * vx < 0) { // the back of a piece: swap the edges so it still faces us
+                double sx = ux, sy = uy;
+                ux = vx;
+                uy = vy;
+                vx = sx;
+                vy = sy;
+            }
+            if (ux * vy - uy * vx > 6) { // thinner than that is drawn the careful way
+                g.pose().pushMatrix();
+                g.pose().mul(new org.joml.Matrix3x2f((float) (ux / 64), (float) (uy / 64), (float) (vx / 64),
+                        (float) (vy / 64), (float) x[0], (float) y[0]));
+                g.fill(0, 0, 64, 64, color);
+                g.pose().popMatrix();
+                return;
+            }
+        }
         double low = Math.min(Math.min(y[0], y[1]), Math.min(y[2], y[3]));
         double high = Math.max(Math.max(y[0], y[1]), Math.max(y[2], y[3]));
         int from = (int) Math.round(low), to = Math.max(from + 1, (int) Math.round(high));
-        for (int row = from; row < to; row++) {
-            double at = Math.max(low, Math.min(high, row + 0.5)), left = 1e9, right = -1e9;
+        for (int row = from; row < to; row += 2) { // two at a time is half the work
+            double at = Math.max(low, Math.min(high, row + 1.0)), left = 1e9, right = -1e9;
             for (int i = 0; i < 4; i++) {
                 int j = (i + 1) % 4;
                 if (at < Math.min(y[i], y[j]) || at > Math.max(y[i], y[j]) || y[i] == y[j]) continue;
@@ -127,7 +146,7 @@ public final class Cosmetics {
             }
             if (right < left) continue;
             int l = (int) Math.round(left);
-            g.fill(l, row, Math.max(l + 1, (int) Math.round(right)), row + 1, color);
+            g.fill(l, row, Math.max(l + 1, (int) Math.round(right)), Math.min(to, row + 2), color);
         }
     }
 

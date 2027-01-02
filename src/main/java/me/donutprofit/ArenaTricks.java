@@ -95,102 +95,6 @@ final class ArenaTricks {
         }
     }
 
-    // ---------------------------------------------------------------- lava
-
-    static void lava() {
-        double level = clamp((p - 0.06) / 0.9) * 64;
-        double size = bodySize() * 0.9;
-        double[] tops = new double[n];
-        double shake = 0;
-        for (int i = 0; i < n; i++) {
-            tops[i] = i == winner ? 72 : 10 + luck(i, 9) * 52;
-            if (level > tops[i] && level - tops[i] < 2.5) shake = 0;
-        }
-        s.sky(x, y, w, h, 0xFF14030A, 0xFF7A1D08, 0);
-        s.skyline(x, y, w, 82, 0xFF2A0D12, 46, false);
-        s.skyline(x + 7, y, w - 7, 96, 0xFF1A070C, 34, false);
-        Scenery.around(s, 7, now);
-        camera(Math.sin(p * 3.5) * 0.45 + shake * Math.sin(now / 25.0) * 0.015, 0.55, 0.95,
-                0, 40 + shake * Math.sin(now / 30.0) * 2, 0, homeX(winner), 70, homeZ(winner));
-
-        // the volcano behind, and what it throws up
-        for (int k = 0; k < 7; k++) {
-            drum(0, 8 + k * 14, -190, 100 - k * 11, 14, k % 2 == 0 ? 0xFF3B2226 : 0xFF321C20, 0xFF2C171B);
-        }
-        disc(0, 93, -190, 25, 0xFFFF7A10);
-        disc(0, 93.5, -190, 16, 0xFFFFD040);
-        halo(0, 100, -190, 60 + Math.sin(now / 200.0) * 6, 0xFF6A10, 0.9);
-        int bombs = done > 0 ? 22 : 5 + (int) (p * 9);
-        for (int i = 0; i < bombs; i++) {
-            double t = frac(now / (1300.0 + i % 5 * 220) + luck(i, 60));
-            double far = (luck(i, 61) - 0.5) * 200;
-            cube(far * t, 95 + t * 190 - t * t * 200, -190 + luck(i, 62) * 40, 9 - t * 4,
-                    i % 2 == 0 ? 0xFFFF8A18 : 0xFFFFD040);
-        }
-
-        // the lake
-        s.blockNow(new Scene3D.Pose(), -700, -20, -420, 700, level, 460, 0xFFD8440A);
-        for (int i = 0; i < 16; i++) {
-            double bx = luck(i, 30) * 320 - 160 + Math.sin(now / 900.0 + i) * 10;
-            double bz = luck(i, 31) * 150 - 75;
-            disc(bx, level + 0.2, bz, 13 + luck(i, 32) * 14, 0x90FF8A14);
-            disc(bx, level + 0.3, bz, 6 + luck(i, 32) * 6, 0x90FFC42A);
-        }
-        for (int i = 0; i < 12; i++) { // bubbles that swell and pop
-            double t = frac(now / 1100.0 + luck(i, 33));
-            double bx = luck(i, 34) * 320 - 160, bz = luck(i, 35) * 150 - 75;
-            if (t < 0.85) cube(bx, level + t * 2, bz, 3 + t * 7, 0xFFFFA418);
-            else disc(bx, level + 0.4, bz, (t - 0.85) * 90, 0x80FFE060);
-        }
-
-        if (p > 0.06 && p < 1) Games.once("pop" + (int) (p * 30), "block.lava.pop", 0.7F + (float) p * 0.5F, 0.8F);
-        int alive = 0;
-        for (int i = 0; i < n; i++) {
-            double px = homeX(i), pz = homeZ(i), top = tops[i];
-            if (top <= level) Games.once("sizzle" + i, "block.lava.extinguish", 0.8F, 0.7F);
-            double hw = 11 * size, hd = 10 * size;
-            if (top > level) {
-                alive++;
-                boolean gold = i == winner && done > 0;
-                disc(px, level + 0.5, pz, hw * 1.7, 0xA0FFD040);
-                // one item per pillar so its stripes never fight each other
-                s.block(new Scene3D.Pose().move(px, 0, pz), -hw, level, -hd, hw, top - 4, hd,
-                        gold ? 0xFFC9961A : 0xFF4E4248);
-                s.block(new Scene3D.Pose().move(px, 0, pz), -hw - 2, top - 4, -hd - 2, hw + 2, top, hd + 2,
-                        gold ? 0xFFFFD700 : 0xFF8A8590);
-                boolean scared = top - level < 12 && done == 0;
-                stand(i, px, top + 0.5, pz, Math.sin(now / 500.0 + i) * 0.4, size, scared ? swing(i) : 0);
-                tag(i, px, top + 38 * Arena.PEOPLE * size, pz, scared);
-                if (scared) halo(px, level + 3, pz, 22 * size, 0xFFD040, 0.8);
-            } else {
-                splat(i, px, level, pz);
-                double t = (level - top) / 9;
-                if (t < 1) { // blown sky high in flames
-                    double fly = level + Math.sin(t * Math.PI * 0.85) * 55;
-                    figure(i, at(px + (px < 0 ? -1 : 1) * t * 40, fly, pz, t * 9, size), swing(i) * 2, 2.6);
-                    for (int k = 0; k < 10; k++) {
-                        double a = luck(i, 40 + k) * TAU, far = t * (12 + luck(i, 51 + k) * 26);
-                        cube(px + Math.cos(a) * far, level + Math.sin(t * Math.PI) * (10 + k * 3),
-                                pz + Math.sin(a) * far * 0.5, 7 * (1 - t) + 2,
-                                k % 2 == 0 ? 0xFFFFC21E : 0xFFFF5A00);
-                    }
-                    halo(px, level + 6, pz, 30, 0xFFB020, 1 - t);
-                }
-            }
-        }
-        s.flush();
-        for (int i = 0; i < 45; i++) { // embers
-            double t = frac(now / (2600.0 + luck(i, 70) * 2600) + luck(i, 71));
-            dot(x + luck(i, 72) * w + Math.sin(now / 400.0 + i) * 7, y + h - t * h, i % 4 == 0 ? 2 : 1,
-                    (int) (230 * (1 - t)) << 24 | (i % 2 == 0 ? 0xFFB030 : 0xFF6020));
-        }
-        if (done > 0) for (int i = 0; i < 3; i++) {
-            firework(x + w * (0.2 + i * 0.3), y + 30 + i % 2 * 18, frac(now / 900.0 + i / 3.0), 0xFFFFD040);
-        }
-        g.drawString(Minecraft.getInstance().font, "Still standing: " + alive, x + 6, y + 5, Ui.TEXT);
-        Games.click(alive);
-    }
-
     // ---------------------------------------------------------------- claw
 
     static void claw() {
@@ -653,8 +557,6 @@ final class ArenaTricks {
         }
         confetti();
         if (done == 0) {
-            g.drawString(Minecraft.getInstance().font, "Left: " + (n - Math.min(gone, order.size())), x + 6, y + 6,
-                    Ui.TEXT);
         }
         Games.click(gone);
     }
@@ -1118,7 +1020,6 @@ final class ArenaTricks {
         g.fill(mid - 68, y + 15, mid + 68, y + 19, 0xFF3A0A0A);
         g.fill(mid - 68, y + 15, mid - 68 + (int) (136 * health * ease(arrive)), y + 19, 0xFFE02030);
         for (int k = 1; k < 3; k++) g.fill(mid - 68 + k * 45, y + 15, mid - 67 + k * 45, y + 19, 0xFF000000);
-        if (done == 0) g.drawString(font, "Left: " + (n - dead), x + 6, y + 6, Ui.TEXT);
         if (arrive < 1 && p > 0) { // name card
             int slide = (int) ((1 - ease(arrive / 0.25)) * w);
             g.fill(x - slide, y + h - 68, x + w - slide, y + h - 28, 0xC8000000);

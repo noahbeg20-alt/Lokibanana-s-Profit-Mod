@@ -7,14 +7,14 @@ import net.minecraft.client.gui.GuiGraphics;
 
 /** The Extras tab: chat games, your own crosshair, the small HUDs and a one-click speed boost. */
 final class Extras {
-    private static final String[] PAGES = {"Chat Games", "Crosshair", "HUDs", "FPS Boost"};
+    private static final String[] PAGES = {"Crosshair", "HUDs", "FPS Boost"};
     static final String[] SHAPES = {"Minecraft", "Cross", "Dot", "Circle", "Square", "T Shape", "X Shape", "Arrow"};
     static final int[] COLORS = {0xFFFFFF, 0x52F0F0, 0x6CF27A, 0xFFE040, 0xFF8A20, 0xFF4050, 0xFF6FC0, 0xA778FF};
     private static final String[] COLOR_NAMES = {"White", "Aqua", "Green", "Yellow", "Orange", "Red", "Pink", "Purple"};
     private static int page;
 
     static void draw(MenuScreen m, GuiGraphics g, int x, int y, int w) {
-        int quarter = (w - 12) / 4;
+        int quarter = (w - 8) / 3;
         for (int i = 0; i < PAGES.length; i++) {
             int pick = i;
             m.button(g, x + i * (quarter + 4), y, quarter, PAGES[i], page == i, () -> page = pick);
@@ -22,17 +22,6 @@ final class Extras {
         var font = Minecraft.getInstance().font;
         int top = y + 20;
         if (page == 0) {
-            int half = (w - 4) / 2;
-            for (int i = 0; i < ChatGames.NAMES.length; i++) {
-                int game = i;
-                m.button(g, x + i % 2 * (half + 4), top + i / 2 * 18, half, ChatGames.NAMES[i], false, () -> {
-                    ChatGames.start(game);
-                    Minecraft.getInstance().setScreen(new ChatGameScreen(m));
-                });
-            }
-            m.button(g, x + half + 4, top + 54, half, "Reset Scores", false, ChatGames.scores::clear);
-            g.drawString(font, "Your stream chat answers by typing", x, top + 78, Ui.DIM);
-        } else if (page == 1) {
             int quart = (w - 12) / 4;
             for (int i = 0; i < SHAPES.length; i++) {
                 int shape = i;
@@ -55,7 +44,7 @@ final class Extras {
             });
             Ui.round(g, x + quart + 4, top + 84, w - quart - 4, 46, 0xB0202830);
             shape(g, x + quart + 4 + (w - quart - 4) / 2, top + 107);
-        } else if (page == 2) {
+        } else if (page == 1) {
             int third = (w - 8) / 3;
             for (int i = 0; i < Overlay.NAMES.length; i++) {
                 int which = i;

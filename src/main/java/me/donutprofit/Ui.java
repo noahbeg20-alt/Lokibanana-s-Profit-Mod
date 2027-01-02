@@ -149,13 +149,20 @@ final class Ui {
      * 26B can't be seen, 25M and 50M are little dips, and 1B takes about a tenth. The labels still
      * show the real money.
      */
+    private static List<History.Point> shaped;
+    private static double[] shapedAs = new double[0];
+
     static double[] shape(List<History.Point> p) {
+        // the menu asks every frame; a line only changes when it gains a point
+        if (p == shaped && shapedAs.length == p.size()) return shapedAs;
         double[] s = new double[p.size()];
         for (int i = 1; i < s.length; i++) {
             double before = p.get(i - 1).money(), moved = p.get(i).money() - before;
             double share = Math.min(1, Math.abs(moved) / Math.max(1, Math.max(before, p.get(i).money())));
             s[i] = s[i - 1] + Math.signum(moved) * Math.sqrt(share);
         }
+        shaped = p;
+        shapedAs = s;
         return s;
     }
 

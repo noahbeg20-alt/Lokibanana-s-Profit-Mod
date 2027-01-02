@@ -70,7 +70,7 @@ final class Arena {
             case 3 -> ArenaShows.race();
             case 5 -> ArenaShows.spotlight();
             case 6 -> ArenaShows.rockets();
-            case 7 -> ArenaTricks.lava();
+            case 7 -> Lava.draw();
             case 8 -> ArenaTricks.claw();
             case 9 -> ArenaTricks.lottery();
             case 15 -> ArenaTricks.plinko();

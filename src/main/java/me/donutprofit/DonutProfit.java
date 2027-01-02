@@ -12,6 +12,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.chat.Component;
@@ -156,6 +157,12 @@ public class DonutProfit implements ClientModInitializer {
             Nature.tick(mc);
             EndSky.load();
             Giveaway.tick();
+            Chat.tick();
+            if (asking != null) {
+                Screen ask = asking;
+                asking = null;
+                Minecraft.getInstance().setScreen(ask);
+            }
             Music.tick();
             Lyrics.update();
             Auctions.tick();
@@ -233,31 +240,18 @@ public class DonutProfit implements ClientModInitializer {
     private static final java.util.regex.Pattern PAY = java.util.regex.Pattern.compile(
             "\\s*pay\\s+(\\S+)\\s+\\$?(\\d[\\d,]*(?:\\.\\d+)?|\\.\\d+)\\s*([kmbt]?)\\s*",
             java.util.regex.Pattern.CASE_INSENSITIVE);
-    private static String guarded = "";
-    private static long guardedAt;
+    static String confirmed; // the command the pop-up is sending right now
+    private static Screen asking; // opened on the next tick, after chat has closed itself
 
-    /** PayGuard: a big /pay is held back until you send the very same one again within 10 seconds. */
+    /** PayGuard: a big /pay is held back until you press Confirm on the pop-up. */
     static boolean payGuard(String command) {
         java.util.regex.Matcher m = PAY.matcher(command);
-        if (Settings.payGuard <= 0 || !m.matches()) return true;
+        if (Settings.payGuard <= 0 || !m.matches() || command.equals(confirmed)) return true;
         double amount = Double.parseDouble(m.group(2).replace(",", ""));
         int unit = "kmbt".indexOf(m.group(3).toLowerCase(java.util.Locale.ROOT));
         if (!m.group(3).isEmpty()) amount *= Math.pow(1000, unit + 1);
         if (amount < Settings.payGuard) return true;
-        String same = command.trim().toLowerCase(java.util.Locale.ROOT);
-        long now = System.currentTimeMillis();
-        if (same.equals(guarded) && now - guardedAt < 10_000) {
-            guarded = "";
-            return true;
-        }
-        guarded = same;
-        guardedAt = now;
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null) {
-            mc.player.displayClientMessage(Component.literal("§c§lPayGuard §fstopped: you are about to pay §e"
-                    + m.group(1) + " §a$" + m.group(2) + m.group(3).toUpperCase(java.util.Locale.ROOT)
-                    + "§f. Send the same command again within 10s to pay."), false);
-        }
+        asking = new PayConfirmScreen(command, m.group(1), "$" + m.group(2) + m.group(3).toUpperCase(java.util.Locale.ROOT));
         return false;
     }
 

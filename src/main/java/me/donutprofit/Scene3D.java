@@ -286,6 +286,7 @@ final class Scene3D {
 
     boolean game; // set for the minigames: real or stand-in skins, and a name over every head
     boolean named = true; // off while drawing bodies and the boss
+    boolean fineNames; // small tags for a crowd seen from above
     private final java.util.Map<String, double[]> heads = new java.util.LinkedHashMap<>();
     private static final java.util.Map<String, Double> LIFTS = new java.util.HashMap<>();
 
@@ -310,7 +311,8 @@ final class Scene3D {
 
         double gui = mc.getWindow().getGuiScale();
         double want = heads.size() <= 14 ? 0.8 : heads.size() <= 30 ? 0.67 : 0.55;
-        float scale = (float) Math.min(1, Math.max(2, Math.round(want * gui)) / gui); // whole pixels, so it's sharp
+        float scale = fineNames ? heads.size() <= 10 ? 0.65F : 0.5F
+                : (float) Math.min(1, Math.max(2, Math.round(want * gui)) / gui); // whole pixels, so it's sharp
         // those that matter most choose their place first, then whoever was showing already, so none flicker
         all.sort(Comparator.<Label>comparingInt(l -> l.color == 0xFFFFD700 || l.rank > 0 ? 0 : l.warn ? 1 : 2)
                 .thenComparingInt(l -> LIFTS.containsKey(l.text) ? 0 : 1).thenComparing(l -> l.text));
@@ -321,7 +323,7 @@ final class Scene3D {
             int from = -half - 2 - (l.rank > 0 ? 11 : l.warn ? 17 : 0), to = half + 3;
             double tall = 11 * scale;
             int row = -1;
-            for (int k = 0; k < 4 && row < 0; k++) {
+            for (int k = 0; k < (fineNames ? 2 : 4) && row < 0; k++) {
                 double top = l.at[1] - 1 - tall * (k + 1);
                 double x0 = l.at[0] + from * scale, x1 = l.at[0] + to * scale;
                 boolean free = true;

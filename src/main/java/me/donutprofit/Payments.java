@@ -188,11 +188,15 @@ final class Payments {
         return null;
     }
 
+    private List<Person> sorted;
+
     /** Everyone, biggest gain first. */
     List<Person> ranked() {
-        List<Person> list = new ArrayList<>(people.values());
-        list.sort(Comparator.comparingDouble(Person::net).reversed());
-        return list;
+        if (sorted == null) { // the menu asks every frame, so sort only after a payment
+            sorted = new ArrayList<>(people.values());
+            sorted.sort(Comparator.comparingDouble(Person::net).reversed());
+        }
+        return new ArrayList<>(sorted);
     }
 
     private void record(String name, double amount, double tax) {
@@ -219,6 +223,7 @@ final class Payments {
     private void apply(String name, double amount, long time, double tax) {
         events.add(new Event(amount, time, tax));
         taxTotal += tax;
+        sorted = null;
         if (name.isEmpty()) return; // trades count towards profit but aren't a player in the list
         Person p = people.computeIfAbsent(name.toLowerCase(Locale.ROOT), k -> new Person());
         p.name = name;

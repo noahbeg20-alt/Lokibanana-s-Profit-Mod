@@ -125,7 +125,8 @@ final class Games {
         }
         if (now >= nextAmbient) {
             nextAmbient = now + 350 + RANDOM.nextInt(550);
-            String[] noises = game >= ArenaTricks.BOSS ? new String[]{"entity.ender_dragon.growl", "entity.wither.ambient",
+            String[] noises = game == 7 ? new String[]{"block.lava.ambient", "block.fire.ambient", "entity.ghast.shoot"}
+                    : game >= ArenaTricks.BOSS ? new String[]{"entity.ender_dragon.growl", "entity.wither.ambient",
                     "entity.ravager.roar"} : game >= Extra.FIRST ? Extra.sounds(game) : switch (game) {
                 case 10 -> new String[]{"entity.tnt.primed", "entity.generic.explode"};
                 case 11 -> new String[]{"entity.blaze.shoot", "entity.generic.explode", "block.fire.ambient"};
@@ -148,9 +149,9 @@ final class Games {
         long now = System.currentTimeMillis();
         if (key >= 0) death(key); // the keys below 0 are only decoration
         if (key >= 0 && key != Arena.winner && Arena.names != null && key < Arena.names.size()) {
-            outName = Arena.names.get(key);
-            outAt = now;
-            GONE.add(outName);
+            String who = Arena.names.get(key);
+            GONE.add(who);
+            FEED.add(new Out(who, now));
         }
         if (Settings.blood && SPLATS.size() < 20) SPLATS.add(new Splat(x, y, now, key));
     }
@@ -182,42 +183,100 @@ final class Games {
         }
     }
 
-    private static String outName;
-    private static long outAt;
+    private record Out(String name, long at) {}
 
-    /** A long black box: the name in white, the rest in red. */
-    private static void banner(GuiGraphics g, Font font, int x, int y, int w, int h) {
-        if (outName == null || revealed || System.currentTimeMillis() - outAt > 2500) return;
-        String rest = " has been eliminated";
-        int wide = font.width(outName + rest) + 14;
-        g.pose().pushMatrix(); // small, and tucked at the bottom so it hides little of the game
-        g.pose().translate(x + w / 2F, y + h - 25);
-        g.pose().scale(0.65F, 0.65F);
-        Ui.round(g, -wide / 2, 0, wide, 14, 0xD0000000);
-        int at = -font.width(outName + rest) / 2;
-        g.drawString(font, outName, at, 3, 0xFFFFFFFF);
-        g.drawString(font, rest, at + font.width(outName), 3, 0xFFFF3B3B);
+    private static final List<Out> FEED = new ArrayList<>();
+    private static final int[] CALLS = {50, 25, 10, 5, 3, 2}; // how many are left when it is shouted out
+    private static int shown; // how many were left last frame
+    private static String call;
+    private static long calledAt;
+    private static boolean hot;
+
+    /** The newest eliminations, top right, each with the player's head. */
+    private static void feed(GuiGraphics g, Font font, int x, int y, int w) {
+        long now = System.currentTimeMillis();
+        FEED.removeIf(o -> now - o.at > 3500);
+        if (revealed || FEED.isEmpty()) return;
+        int first = Math.max(0, FEED.size() - 4);
+        Scene3D faces = new Scene3D(g, x, y);
+        faces.game = true;
+        faces.camera(0, 0, 1, 0, 0, 0);
+        for (int i = FEED.size() - 1, row = 0; i >= first; i--, row++) {
+            Out o = FEED.get(i);
+            String name = font.plainSubstrByWidth(o.name, 90);
+            int wide = (int) (font.width(name) * 0.65F) + 30, top = y + 6 + row * 13;
+            int slide = (int) (Math.max(0, 1 - (now - o.at) / 180.0) * 40);
+            int left = x + w - 5 - wide + slide;
+            Ui.round(g, left, top, wide, 11, 0xC0101014);
+            g.fill(left + wide - 2, top + 2, left + wide - 1, top + 9, 0xFFFF4A55);
+            faces.head(o.name, new Scene3D.Pose().move(left + 8 - x, y - top - 10, 0).scale(1.05, 1.05, 1.05));
+            small(g, font, name, left + 17, top + 3, 0.65F, 0xFFFFFFFF);
+        }
+        faces.flush();
+    }
+
+    /** "12 left" in the corner, and a big call when the numbers get low. */
+    private static void counter(GuiGraphics g, Font font, int x, int y, int w, int h) {
+        if (revealed || GONE.isEmpty() || names == null) return;
+        long now = System.currentTimeMillis();
+        int left = Math.max(1, names.size() - GONE.size());
+        String text = left + " left";
+        Ui.round(g, x + 5, y + 6, font.width(text) + 12, 14, 0xC0101014);
+        g.drawString(font, text, x + 11, y + 9, left <= 3 ? 0xFFFF6A72 : 0xFFFFD23F);
+        for (int mark : CALLS) {
+            if (shown > mark && left <= mark && left > 1) {
+                call = left == 2 ? "1 VS 1" : left <= 5 ? "FINAL " + left : left + " LEFT";
+                hot = left <= 3;
+                calledAt = now;
+                sound("block.note_block.bass", hot ? 0.7F : 1F, 0.9F);
+            }
+        }
+        shown = left;
+        long age = now - calledAt;
+        if (calledAt == 0 || age > 1700) return;
+        int alpha = (int) (255 * Math.min(1, Math.min(age / 120.0, (1700 - age) / 300.0)));
+        if (alpha < 8) return;
+        int ink = hot ? 0xFF5560 : 0xFFD23F, top = y + h / 5;
+        g.fill(x + w / 2 - 70, top, x + w / 2 + 70, top + 26, alpha * 2 / 3 << 24 | 0x0C0C12);
+        g.fill(x + w / 2 - 50, top + 25, x + w / 2 + 50, top + 26, alpha << 24 | ink);
+        big(g, font, call, x + w / 2F, top + 6, 2F, alpha << 24 | ink);
+    }
+
+    /** The title card over the arena while it counts down. */
+    private static void intro(GuiGraphics g, Font font, int x, int y, int w, int h) {
+        long left = startAt - System.currentTimeMillis();
+        int top = y + h / 7;
+        g.fill(x, top, x + w, top + 44, 0xD00E0C14);
+        g.fill(x, top, x + w, top + 1, 0xFFFFC23A);
+        g.fill(x, top + 43, x + w, top + 44, 0xFFFFC23A);
+        big(g, font, (testing ? "TEST - " : "") + NAMES[game].toUpperCase(Locale.ROOT), x + w / 2F, top + 7, 2.6F,
+                0xFFFFFFFF);
+        String prize = testing || Settings.prize.isBlank() ? "" : "  -  " + Settings.prize.trim();
+        big(g, font, names.size() + " PLAYERS" + prize, x + w / 2F, top + 31, 1F, 0xFFFFD23F);
+        int cx = x + w / 2, cy = top + 74;
+        double part = (left % 1000) / 1000.0;
+        for (int i = 0; i < 28; i++) { // a ring that empties once a second
+            double a = i * Math.PI * 2 / 28 - Math.PI / 2;
+            int px = cx + (int) Math.round(Math.cos(a) * 19), py = cy + (int) Math.round(Math.sin(a) * 19);
+            g.fill(px - 1, py - 1, px + 2, py + 2, i < part * 28 ? 0xFFFFC23A : 0x60FFFFFF);
+        }
+        big(g, font, String.valueOf((left + 999) / 1000), cx, cy - 11, 3F, 0xFFFFFFFF);
+    }
+
+    private static void big(GuiGraphics g, Font font, String text, float cx, float y, float scale, int color) {
+        g.pose().pushMatrix();
+        g.pose().translate(cx, y);
+        g.pose().scale(scale, scale);
+        g.drawCenteredString(font, text, 0, 0, color);
         g.pose().popMatrix();
     }
 
-    /** Everyone who is out watches from a row along the bottom, and jumps whenever another joins them. */
-    private static void gallery(GuiGraphics g, int x, int y, int w, int h) {
-        if (revealed || GONE.isEmpty()) return;
-        int count = Math.min(GONE.size(), 60);
-        double gap = Math.min(12, (w - 30.0) / count);
-        double since = (System.currentTimeMillis() - outAt) / 1000.0;
-        g.fillGradient(x + 1, y + h - 13, x + w - 1, y + h - 1, 0x60000000, 0xC0000000);
-        Scene3D watch = new Scene3D(g, x + 14, y + h - 2);
-        watch.game = true;
-        watch.camera(0, 0, 1, 0, 0, 0);
-        double size = Math.min(1.15, gap / 8.6);
-        for (int i = 0; i < count; i++) {
-            String who = GONE.get(GONE.size() - count + i);
-            double hop = since < 0.9 ? Math.abs(Math.sin(since * 10 + i * 0.7)) * 4 * (1 - since / 0.9) : 0;
-            watch.head(who, new Scene3D.Pose().move(i * gap, hop, 0).turnY(Math.sin(i * 1.7 + since) * 0.4)
-                    .scale(size, size, size));
-        }
-        watch.flush();
+    private static void small(GuiGraphics g, Font font, String text, int x, int y, float scale, int color) {
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(scale, scale);
+        g.drawString(font, text, 0, 0, color);
+        g.pose().popMatrix();
     }
 
     static void ko() {
@@ -229,9 +288,10 @@ final class Games {
     }
 
     static void clear() {
+        GameMusic.stop();
         game = -1;
         SPLATS.clear();
-        outName = null;
+        FEED.clear();
         HIT.clear();
         QUEUE.clear();
         SAID.clear();
@@ -248,8 +308,15 @@ final class Games {
         names = all;
         winner = all.indexOf(eligible.get(RANDOM.nextInt(eligible.size())));
         seed = RANDOM.nextLong();
+        length = (Settings.gameLength > 0 ? Settings.gameLength : Arena.SECONDS[which]) * 1000L;
+        if (which == 7) { // Lava isn't drawn first: the round is played out and whoever survives it wins
+            List<String> in = new ArrayList<>(eligible);
+            java.util.Collections.shuffle(in, RANDOM);
+            names = new ArrayList<>(in.subList(0, Math.min(in.size(), Arena.CAPS[which])));
+            winner = LavaSim.get(seed, names.size(), seconds()).winner;
+        }
         SPLATS.clear();
-        outName = null;
+        FEED.clear();
         HIT.clear();
         QUEUE.clear();
         SAID.clear();
@@ -257,12 +324,38 @@ final class Games {
         Cue.clear();
         testing = test;
         game = which;
-        length = (Settings.gameLength > 0 ? Settings.gameLength : Arena.SECONDS[which]) * 1000L;
+        FEED.clear();
+        shown = names.size();
+        calledAt = 0;
         sound("block.note_block.basedrum", 0.6F);
         revealed = false;
         startAt = System.currentTimeMillis() + INTRO;
         if (!testing) Giveaway.winner = null; // keep it off the screen box until the reveal
         return true;
+    }
+
+    static double seconds() {
+        return length / 1000.0;
+    }
+
+    private static final long CHEER = 1_800; // a moment on the arena before the podium
+
+    private static void ceremony(GuiGraphics g, int x, int y, int w, int h, long since) {
+        List<String> everyone = Arena.names, out = new ArrayList<>(GONE);
+        String champion = everyone.get(Arena.winner);
+        if (game == 7) { // Lava knows the exact order they went in, even if the show was skipped
+            LavaSim sim = LavaSim.get(seed, everyone.size(), seconds());
+            List<Integer> order = new ArrayList<>();
+            for (int i = 0; i < everyone.size(); i++) if (i != sim.winner) order.add(i);
+            order.sort(java.util.Comparator.comparingDouble(i -> sim.died[i]));
+            out = new ArrayList<>();
+            for (int i : order) out.add(everyone.get(i));
+        }
+        List<String> places = Ceremony.places(champion, out, everyone, seed);
+        List<String> others = new ArrayList<>(everyone);
+        others.removeAll(places);
+        Ceremony.draw(g, x, y, w, h, places, others, testing ? "" : Settings.prize.trim(), seed, since);
+        if (since < 400) g.fill(x, y, x + w, y + h, (int) (255 * (1 - since / 400.0)) << 24);
     }
 
     static void nextTestSize() {
@@ -293,6 +386,7 @@ final class Games {
             it.remove();
         }
         if (playing()) {
+            GameMusic.keep(game);
             long left = startAt - time;
             if (left > 0) once("count" + (left + 999) / 1000, "block.note_block.pling", 0.8F, 1F);
             else if (left > -600) {
@@ -303,6 +397,7 @@ final class Games {
         if (playing() && System.currentTimeMillis() - startAt >= length) {
             revealed = true;
             revealedAt = System.currentTimeMillis();
+            GameMusic.victory();
             if (!testing) Giveaway.reveal(names.get(winner));
             sound("entity.player.levelup", 1F);
             later(250, "ui.toast.challenge_complete", 1F, 0.9F);
@@ -342,11 +437,21 @@ final class Games {
         double done = revealed ? Math.max(0.001, Math.min(1, (now - revealedAt) / 1200.0)) : 0;
         if (!revealed && now >= startAt) soundscape(p);
         g.enableScissor(x, y, x + w, y + h);
+        if (revealed && now - revealedAt > CHEER) { // the prize giving
+            ceremony(g, x, y, w, h, now - revealedAt - CHEER);
+            g.disableScissor();
+            return;
+        }
         g.fillGradient(x + 1, y + 1, x + w - 1, y + h - 1, 0xFF1B2140, 0xFF07080E);
         Arena.draw(g, x, y, w, h, game, names, winner, seed, p, done);
         blood(g, x, y);
-        gallery(g, x, y, w, h);
-        banner(g, font, x, y, w, h);
+        if (now < startAt) {
+            intro(g, font, x, y, w, h);
+        } else {
+            counter(g, font, x, y, w, h);
+            feed(g, font, x, y, w);
+            g.fill(x, y, x + (int) (w * p), y + 1, 0xFFFFA020); // how far through the round
+        }
         if (!revealed && now >= startAt && p < 0.06) { // GO!
             float big = (float) (4.5 - Arena.ease(p / 0.015) * 1.8);
             g.pose().pushMatrix();
@@ -392,34 +497,16 @@ final class Games {
         if (game < 0) return;
         Font font = Minecraft.getInstance().font;
         long now = System.currentTimeMillis();
-        g.fillGradient(0, 0, width, height, 0xF0120A24, 0xF0030308);
-        int bar = Math.min(22, (int) Math.max(0, (now - startAt + INTRO) / 25)); // film bars slide in
-        g.fill(0, 0, width, bar, 0xFF000000);
-        g.fill(0, height - bar, width, height, 0xFF000000);
-        String title = (testing ? "TEST - " : "") + NAMES[game].toUpperCase(Locale.ROOT);
-        if (now < startAt) {
-            long left = startAt - now;
-            Icons.draw(g, game, width / 2 - 56, height / 2 - 62, 112, 56);
-            g.drawCenteredString(font, title, width / 2, height / 2 + 6, Ui.TEXT);
-            g.drawCenteredString(font, names.size() + " players", width / 2, height / 2 + 18, Ui.DIM);
-            float size = 3F + (left % 1000) / 500F;
-            g.pose().pushMatrix();
-            g.pose().translate(width / 2F, height / 2F + 44);
-            g.pose().scale(size, size);
-            g.drawCenteredString(font, String.valueOf((left + 999) / 1000), 0, -4, 0xFFFFD700);
-            g.pose().popMatrix();
-            return;
-        }
-        g.drawCenteredString(font, title, width / 2, 7, 0xFFFFD700);
-        float scale = Math.min((width - 12) / 340F, (height - 52) / 150F);
-        float zoom = 1F; // the stage stays put
+        g.fill(0, 0, width, height, 0xFF07080E);
+        // the arena fills the whole screen, whatever its shape
+        int tall = Math.max(150, Math.min(230, Math.round(340F * height / width)));
+        float scale = Math.max(width / 340F, height / (float) tall);
         g.pose().pushMatrix();
         g.pose().translate(width / 2F, height / 2F);
-        g.pose().scale(scale * zoom, scale * zoom);
-        Ui.round(g, -172, -77, 344, 154, color(game));
-        draw(g, -170, -75, 340, 150);
+        g.pose().scale(scale, scale);
+        draw(g, -170, -tall / 2, 340, tall);
         g.pose().popMatrix();
-        if (revealed) { // confetti
+        if (revealed && now - revealedAt <= CHEER) { // confetti
             double t = (now - revealedAt) / 1000.0;
             for (int i = 0; i < 140; i++) {
                 int px = (int) (luck(i, 40) * width + Math.sin(t * 3 + i) * 8);

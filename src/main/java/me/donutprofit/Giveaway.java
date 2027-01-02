@@ -26,7 +26,7 @@ final class Giveaway {
     static boolean running;
     static String winner;
     private static long endAt, winnerUntil;
-    private static final Set<String> users = new HashSet<>();
+    private static final Map<String, String> users = new HashMap<>(); // chat account -> the IGN it entered
     static final Map<String, String> entries = new LinkedHashMap<>(); // lower case IGN -> IGN
 
     static void start() {
@@ -46,18 +46,23 @@ final class Giveaway {
 
     /** One entry per chat account and per IGN. */
     static void chat(int platform, String user, String text) {
-        ChatGames.chat(user, text);
-        if (!running) return;
-        String[] words = text.trim().split("\\s+");
-        if (words.length < 2 || !words[0].equalsIgnoreCase(Settings.command.trim())) return;
-        String ign = words[1];
-        if (!ign.matches("\\.?[A-Za-z0-9_]{1,16}")) return;
         String account = platform + ":" + user;
-        String key = ign.toLowerCase(Locale.ROOT);
-        if (users.contains(account) || entries.containsKey(key)) return;
-        users.add(account);
-        entries.put(key, ign);
-        Popups.skinOf(Minecraft.getInstance(), ign);
+        String said = text.trim();
+        String[] words = said.split("\\s+");
+        if (words[0].equalsIgnoreCase(Settings.command.trim())) {
+            if (!running || words.length < 2) return;
+            String ign = words[1];
+            if (!ign.matches("\\.?[A-Za-z0-9_]{1,16}")) return;
+            String key = ign.toLowerCase(Locale.ROOT);
+            if (users.containsKey(account) || entries.containsKey(key)) return;
+            users.put(account, ign);
+            entries.put(key, ign);
+            Popups.skinOf(Minecraft.getInstance(), ign);
+            return;
+        }
+        // chat games: "!answer", and only from people who are in the giveaway
+        String ign = users.get(account);
+        if (ign != null && said.startsWith("!")) ChatGames.chat(ign, said.substring(1));
     }
 
     static void pick() {

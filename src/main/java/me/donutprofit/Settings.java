@@ -14,6 +14,7 @@ final class Settings {
     static int popupStyle = 4, popupAnim = 0, popupSeconds = 3;
     static double popupFrom = 0, soundFrom = 0;
     static int gameVolume = 80; // just the games, 0 is silent
+    static boolean gameMusic = true;
     static int crosshair = 0, crosshairColor = 0, crosshairSize = 2; // 0: the game's own
     static final boolean[] extraHud = new boolean[11];
     static int crystalLook, pvpLook, cape, wings, headwear; // 0 for none
@@ -24,6 +25,7 @@ final class Settings {
     static int giveawaySeconds = 300, gameLength = 0; // 0: each game has its own
     static int sky = -1, weather = -1; // -1: leave the game as it is
     static String twitch = "", youtube = "", command = "!loki";
+    static boolean tiktok; // connect to TikFinity by itself
     static int giveawayStyle = 0, giveawayCorner = 1, giveawayColor = 0;
     static String prize = "";
     static int afkSeconds = 300;
@@ -106,10 +108,12 @@ final class Settings {
             weather = Math.clamp(Integer.parseInt(p.getProperty("weather", "-1")), -1, Nature.WEATHERS.length - 1);
             twitch = p.getProperty("twitch", "");
             youtube = p.getProperty("youtube", "");
+            tiktok = Boolean.parseBoolean(p.getProperty("tiktok", "false"));
             command = p.getProperty("command", "!loki");
             // the old usual word becomes the new one, once; anything typed in since is left alone
             if (command.equals("!join") && p.getProperty("lokiWord") == null) command = "!loki";
             giveawaySeconds = Math.clamp(Integer.parseInt(p.getProperty("giveawaySeconds", "300")), 5, 86400);
+            gameMusic = Boolean.parseBoolean(p.getProperty("gameMusic", "true"));
             gameVolume = Math.clamp(Integer.parseInt(p.getProperty("gameVolume", "80")), 0, 100);
             emoteVolume = Math.clamp(Integer.parseInt(p.getProperty("emoteVolume", "70")), 0, 100);
             // older versions saved it in millions under "payGuard"
@@ -225,9 +229,11 @@ final class Settings {
             p.setProperty("weather", String.valueOf(weather));
             p.setProperty("twitch", twitch);
             p.setProperty("youtube", youtube);
+            p.setProperty("tiktok", String.valueOf(tiktok));
             p.setProperty("command", command);
             p.setProperty("giveawaySeconds", String.valueOf(giveawaySeconds));
             p.setProperty("gameVolume", String.valueOf(gameVolume));
+            p.setProperty("gameMusic", String.valueOf(gameMusic));
             p.setProperty("crosshair", String.valueOf(crosshair));
             p.setProperty("crosshairColor", String.valueOf(crosshairColor));
             p.setProperty("crosshairSize", String.valueOf(crosshairSize));

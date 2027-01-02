@@ -334,5 +334,45 @@
     "name": "donutprofit:emote/47"
    }
   ]
+ },
+ "game.battle": {
+  "sounds": [
+   {
+    "name": "donutprofit:game/battle",
+    "stream": true
+   }
+  ]
+ },
+ "game.danger": {
+  "sounds": [
+   {
+    "name": "donutprofit:game/danger",
+    "stream": true
+   }
+  ]
+ },
+ "game.arcade": {
+  "sounds": [
+   {
+    "name": "donutprofit:game/arcade",
+    "stream": true
+   }
+  ]
+ },
+ "game.drift": {
+  "sounds": [
+   {
+    "name": "donutprofit:game/drift",
+    "stream": true
+   }
+  ]
+ },
+ "game.victory": {
+  "sounds": [
+   {
+    "name": "donutprofit:game/victory",
+    "stream": true
+   }
+  ]
  }
 }

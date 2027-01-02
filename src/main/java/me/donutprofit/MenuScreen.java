@@ -243,13 +243,37 @@ final class MenuScreen extends Screen {
                 v -> Settings.emoteVolume = v, null);
     }
 
+    private void chatGames(GuiGraphics g, int x, int y, int w) {
+        int half = (w - 4) / 2;
+        for (int i = 0; i < ChatGames.NAMES.length; i++) {
+            int game = i;
+            button(g, x + i % 2 * (half + 4), y + i / 2 * 18, half, ChatGames.NAMES[i], false, () -> {
+                ChatGames.start(game);
+                Minecraft.getInstance().setScreen(new ChatGameScreen(this));
+            });
+        }
+        button(g, x + half + 4, y + 54, half, "Reset Scores", false, ChatGames.scores::clear);
+        g.drawString(font, "In the giveaway: " + Giveaway.entries.size(), x, y + 78, Ui.TEXT);
+        g.drawString(font, "They answer with !answer in chat", x, y + 90, Ui.DIM);
+        if (Giveaway.entries.isEmpty()) {
+            g.drawString(font, "Start a giveaway on Setup first", x, y + 102, 0xFFFF8088);
+        }
+    }
+
+    private boolean tiktokHelp;
+    private long linkCopied;
+
     private void giveaway(GuiGraphics g, int x, int y, int w, float delta) {
         int half = (w - 4) / 2;
-        String[] pages = {"Setup", "Box Style", "Games"};
-        int pw = (w - 8) / 3;
-        for (int i = 0; i < 3; i++) {
+        String[] pages = {"Setup", "Box Style", "Games", "Chat Games"};
+        int pw = (w - 12) / 4;
+        for (int i = 0; i < 4; i++) {
             int page = i;
             button(g, x + i * (pw + 4), y + 6, pw, pages[i], giveawayPage == i, () -> giveawayPage = page);
+        }
+        if (giveawayPage == 3) {
+            chatGames(g, x, y + 26, w);
+            return;
         }
         if (giveawayPage == 2) {
             games(g, x, y, w);
@@ -297,15 +321,28 @@ final class MenuScreen extends Screen {
             int platform = p, ry = y + 24 + p * 16;
             int boxW = w * 45 / 100;
             if (p < 2) place(g, boxes[p], x, ry, boxW, delta);
-            else g.drawString(font, "TikTok (TikFinity)", x + 5, ry + 3, Ui.TEXT);
+            else button(g, x, ry, boxW, tiktokHelp ? "Hide TikTok help" : "TikTok: how to set up", tiktokHelp,
+                    () -> tiktokHelp = !tiktokHelp);
             button(g, x + boxW + 4, ry, 62, Chat.on(p) ? "Disconnect" : "Connect", Chat.on(p), () -> {
                 Settings.save();
                 Chat.toggle(platform);
             });
             String state = font.plainSubstrByWidth(Chat.status[p], w - boxW - 70);
             g.drawString(font, state, x + boxW + 70, ry + 3,
-                    Chat.status[p].equals("Connected") ? Ui.GREEN : Ui.DIM);
+                    Chat.status[p].startsWith("Connected") ? Ui.GREEN : Ui.DIM);
         }
+        if (tiktokHelp) {
+            String[] steps = {"1. Install the TikFinity app on this PC", "2. Open it and enter your TikTok name",
+                    "3. Press Connect here, once", "Go live. It then connects by itself."};
+            for (int i = 0; i < steps.length; i++) g.drawString(font, steps[i], x, y + 78 + i * 12, Ui.TEXT);
+            boolean copied = System.currentTimeMillis() - linkCopied < 2000;
+            button(g, x, y + 130, half, copied ? "Copied! Paste in browser" : "Copy download link", false, () -> {
+                Minecraft.getInstance().keyboardHandler.setClipboard("https://tikfinity.zerody.one/");
+                linkCopied = System.currentTimeMillis();
+            });
+        }
+        if (commandBox != null) commandBox.visible = !tiktokHelp;
+        if (tiktokHelp) return;
         g.drawString(font, "Join word:", x, y + 77, Ui.TEXT);
         place(g, commandBox, x + 64, y + 74, w - 64, delta);
         button(g, x, y + 92, half, "Time: " + Values.time(Settings.giveawaySeconds), false,
@@ -349,6 +386,11 @@ final class MenuScreen extends Screen {
         button(g, x + third + 4, y + 121, third, "Blood: " + onOff(Settings.blood), Settings.blood, () -> {
             Settings.blood = !Settings.blood;
             Settings.save();
+        });
+        button(g, x + (third + 4) * 2, y + 121, third, "Music: " + onOff(Settings.gameMusic), Settings.gameMusic, () -> {
+            Settings.gameMusic = !Settings.gameMusic;
+            Settings.save();
+            GameMusic.stop();
         });
         if (Games.test) {
             button(g, x, y + 138, 150, "Test players: " + Games.testPlayers, false, Games::nextTestSize);
@@ -458,22 +500,32 @@ final class MenuScreen extends Screen {
     }
 
 
+    private static double[] totals;
+    private static int totalsFor = -1;
+    private static long totalsDay;
+
     private void stats(GuiGraphics g, int x, int y, int w, int mouseX, int mouseY) {
         Payments payments = DonutProfit.payments(Minecraft.getInstance());
         ZoneId zone = ZoneId.systemDefault();
         LocalDate now = LocalDate.now();
-        double[] days = new double[14];
-        double today = 0, week = 0, in = 0, out = 0, biggest = 0;
-        for (Payments.Event e : payments.events) {
-            double v = e.amount();
-            if (v >= 0) in += v;
-            else out -= v;
-            biggest = Math.max(biggest, Math.abs(v));
-            long ago = now.toEpochDay() - Instant.ofEpochMilli(e.time()).atZone(zone).toLocalDate().toEpochDay();
-            if (ago == 0) today += v;
-            if (ago >= 0 && ago < 7) week += v;
-            if (ago >= 0 && ago < 14) days[13 - (int) ago] += v;
+        // adding up every payment each frame lagged the menu: do it again only after a payment or a new day
+        if (payments.events.size() != totalsFor || now.toEpochDay() != totalsDay) {
+            totalsFor = payments.events.size();
+            totalsDay = now.toEpochDay();
+            double[] t = totals = new double[19]; // 14 days, then today, week, in, out, biggest
+            for (Payments.Event e : payments.events) {
+                double v = e.amount();
+                if (v >= 0) t[16] += v;
+                else t[17] -= v;
+                t[18] = Math.max(t[18], Math.abs(v));
+                long ago = totalsDay - Instant.ofEpochMilli(e.time()).atZone(zone).toLocalDate().toEpochDay();
+                if (ago == 0) t[14] += v;
+                if (ago >= 0 && ago < 7) t[15] += v;
+                if (ago >= 0 && ago < 14) t[13 - (int) ago] += v;
+            }
         }
+        double[] days = totals;
+        double today = totals[14], week = totals[15], in = totals[16], out = totals[17], biggest = totals[18];
         int count = payments.events.size();
         String[] labels = {"Today", "Last 7 Days", "Total In", "Total Out", "Biggest", "Average", "Payments", "Players"};
         String[] values = {Ui.signed(today), Ui.signed(week), "+" + Money.format(in), "-" + Money.format(out),
@@ -490,7 +542,7 @@ final class MenuScreen extends Screen {
         Ui.round(g, x, top, w, 70, Ui.CARD);
         g.drawString(font, "Last 14 Days", x + 6, top + 4, Ui.TEXT);
         double most = 1;
-        for (double d : days) most = Math.max(most, Math.abs(d));
+        for (int i = 0; i < 14; i++) most = Math.max(most, Math.abs(days[i]));
         int zero = top + 36, slot = (w - 8) / 14;
         for (int i = 0; i < 14; i++) {
             int bx = x + 4 + i * slot;
