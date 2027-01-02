@@ -145,38 +145,51 @@ final class Ui {
     }
 
     /**
-     * The amounts the graph runs between. It always covers at least 2% of the balance, so that a small
-     * payment on a big balance is a small step and not a cliff from the top of the graph to the bottom.
+     * How high each point is drawn. A step is the square root of the share of your money that moved: $1 of
+     * 26B can't be seen, 25M and 50M are little dips, and 1B takes about a tenth. The labels still
+     * show the real money.
      */
-    static double[] range(List<History.Point> p) {
-        double min = p.get(0).money(), max = min;
-        for (History.Point q : p) {
-            min = Math.min(min, q.money());
-            max = Math.max(max, q.money());
+    static double[] shape(List<History.Point> p) {
+        double[] s = new double[p.size()];
+        for (int i = 1; i < s.length; i++) {
+            double before = p.get(i - 1).money(), moved = p.get(i).money() - before;
+            double share = Math.min(1, Math.abs(moved) / Math.max(1, Math.max(before, p.get(i).money())));
+            s[i] = s[i - 1] + Math.signum(moved) * Math.sqrt(share);
         }
-        double least = Math.max(2, Math.abs(max) * 0.02);
-        if (max - min < least) {
+        return s;
+    }
+
+    /** Bottom and top of the graph, never so close that a small share of your money looks big. */
+    static double[] range(double[] s) {
+        double min = s[0], max = min;
+        for (double v : s) {
+            min = Math.min(min, v);
+            max = Math.max(max, v);
+        }
+        if (max - min < 1.55) { // at this height, 1B out of 26.6B dips a tenth of the graph
             double mid = (max + min) / 2;
-            min = Math.max(0, mid - least / 2);
-            max = min + least;
+            min = mid - 0.775;
+            max = mid + 0.775;
         }
         return new double[]{min, max};
     }
 
-    /** Height of a value, leaving a little room above and below the line. */
-    static int graphY(List<History.Point> p, double value, int y, int h) {
-        double[] range = range(p);
+    /** Height of a drawn value, leaving a little room above and below the line. */
+    static int graphY(double[] s, double value, int y, int h) {
+        double[] range = range(s);
         double min = range[0], max = range[1];
         double pad = (max - min) * 0.12;
         return y + h - 1 - (int) Math.round((value - min + pad) / (max - min + pad * 2) * (h - 1));
     }
 
-    /** The balance at a point along the graph (0 to n): flat, then straight to the next. */
-    static double valueAt(List<History.Point> p, double at) {
-        return p.get(Math.max(0, Math.min(p.size() - 1, (int) at))).money();
+    /** The drawn value at a place along the line (0 to points - 1), straight from each payment to the next. */
+    static double along(double[] s, double at) {
+        int i = Math.max(0, Math.min(s.length - 1, (int) at));
+        if (i == s.length - 1) return s[i];
+        return s[i] + (s[i + 1] - s[i]) * Math.max(0, Math.min(1, at - i));
     }
 
-    /** The balance, flat between payments, drawn in real screen pixels so it isn't blocky. */
+    /** Straight lines from payment to payment, drawn in real screen pixels so they aren't blocky. */
     static void graph(GuiGraphics g, List<History.Point> p, int x, int y, int w, int h) {
         if (p.isEmpty()) return;
         float k = Math.max(1F, (float) Minecraft.getInstance().getWindow().getGuiScale());
@@ -185,37 +198,28 @@ final class Ui {
         g.pose().pushMatrix();
         g.pose().translate(x, y);
         g.pose().scale(1F / k, 1F / k);
-        double[] range = range(p);
+        double[] s = shape(p), range = range(s);
         double min = range[0], max = range[1];
         double pad = (max - min) * 0.12, low = min - pad, span = max - min + pad * 2;
-        // each change is quick, slightly slanted rather than a square corner: this is how wide one is, in entries
-        double bend = Math.min(0.8, 3 * k * n / Math.max(1, pw - 1));
         int[] line = new int[pw];
         for (int i = 0; i < pw; i++) {
-            double at = i * (double) n / Math.max(1, pw - 1);
-            int edge = (int) Math.round(at); // the change this column is nearest to
-            double value = valueAt(p, at);
-            if (edge >= 1 && edge < n && Math.abs(at - edge) < bend / 2) {
-                double t = (at - edge) / bend + 0.5;
-                double before = p.get(edge - 1).money();
-                value = before + (p.get(edge).money() - before) * t;
-            }
-            line[i] = (int) Math.round((1 - (value - low) / span) * (ph - thick));
+            double at = i * (double) (n - 1) / Math.max(1, pw - 1);
+            line[i] = (int) Math.round((1 - (along(s, at) - low) / span) * (ph - thick));
         }
         int done = 0, reach = thick / 2;
         int runFrom = 0, runY = 0, runTop = 0, runBottom = 0; // columns that look the same are drawn as one
         for (int i = 0; i < pw; i++) {
             int py = line[i], top = py, bottom = py;
             // looking a little to each side keeps the line as thick where it is steep
-            for (int j = Math.max(0, i - reach); j <= Math.min(pw - 1, i + reach); j++) {
+            for (int j = Math.max(0, i - reach - 1); j <= Math.min(pw - 1, i + reach + 1); j++) {
                 int mid = (line[j] + py) / 2;
                 top = Math.min(top, mid);
                 bottom = Math.max(bottom, mid);
             }
-            int a = Math.min(n - 1, (int) (i * (double) n / Math.max(1, pw - 1)));
-            for (; done <= a; done++) { // keep peaks when many entries share a column
+            int a = (int) (i * (double) (n - 1) / Math.max(1, pw - 1));
+            for (; done <= a; done++) { // keep peaks when many payments share a column
                 if (n <= pw) continue;
-                int other = (int) Math.round((1 - (p.get(done).money() - low) / span) * (ph - thick));
+                int other = (int) Math.round((1 - (s[done] - low) / span) * (ph - thick));
                 top = Math.min(top, other);
                 bottom = Math.max(bottom, other);
             }

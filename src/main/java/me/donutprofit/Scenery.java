@@ -35,6 +35,326 @@ final class Scenery {
         }
     }
 
+    // ---------------------------------------------------------------- the world around each map
+
+    private static final int STANDS = 0, ISLES = 1, CRAGS = 2, PINES = 3, TREES = 4, CITY = 5, MESA = 6,
+            TOWERS = 7, SPACE = 8, DEAD = 9, ICE = 10, CANDY = 11;
+    // one for each game from 24 on
+    private static final int[] EXTRA_WORLDS = {MESA, STANDS, TREES, CITY, CRAGS, STANDS, CITY, TREES, ICE, TOWERS,
+            STANDS, CITY, CANDY, DEAD, ISLES, MESA, SPACE, TREES, TOWERS, TREES, DEAD, TREES, CRAGS, STANDS,
+            PINES, CITY};
+
+    private static int world(int game) {
+        if (game >= Extra.FIRST) return EXTRA_WORLDS[Math.min(EXTRA_WORLDS.length - 1, game - Extra.FIRST)];
+        return switch (game) {
+            case 4 -> STANDS;
+            case 10, 16 -> ISLES;
+            case 11, 12 -> CRAGS;
+            case 13 -> TOWERS;
+            case 14 -> PINES;
+            case 17 -> TREES;
+            case 18 -> CITY;
+            case 19 -> MESA;
+            case 20 -> ICE;
+            default -> SPACE;
+        };
+    }
+
+    /**
+     * Makes each place much bigger: land stretching away behind the stage, things standing all over it,
+     * and stands full of people who get louder as the game goes on. Drawn before the stage itself.
+     */
+    static void world(Scene3D scene, int game, long time, double excitement) {
+        s = scene;
+        now = time;
+        int kind = world(game);
+        int[] ground = {0xFF1C1630, 0xFF14507A, 0xFF2E1A1A, 0xFF3A5A44, 0xFF2E5A2A, 0xFF20222E, 0xFF9A6438,
+                0xFF2A2630, 0, 0xFF1C2420, 0xFFB8CCE4, 0xFFE8A0C0};
+        if (kind != SPACE) { // three bands, darkening into the distance
+            for (int band = 0; band < 3; band++) {
+                slab(-620, -390 + band * 90, 620, -298 + band * 90, -32, tone(ground[kind], 0.7 + band * 0.15));
+            }
+            slab(-620, -120, 620, 210, -32, ground[kind]);
+            for (int i = 0; i < 46; i++) {
+                double px = -560 + ((i * 0.6180339) % 1) * 1120, pz = -370 + ((i * 0.7548776) % 1) * 520;
+                Scene3D.Pose p = new Scene3D.Pose().move(px, -31.9, pz).turnY(i * 0.9);
+                s.blockNow(p, -18 - i % 23, 0, -7 - i % 9, 18 + i % 23, 0.05, 7 + i % 9,
+                        i % 3 == 0 ? 0x2A000000 : i % 3 == 1 ? 0x16FFFFFF : 0x18000000);
+            }
+        }
+        for (int i = 0; i < 30; i++) { // two rows behind, and some down each side
+            double roll = (i * 0.6180339) % 1, roll2 = (i * 0.7548776) % 1;
+            double px, pz;
+            if (i < 20) {
+                px = -430 + (i % 10) * 95 + roll * 46 + (i / 10) * 40;
+                pz = i < 10 ? -275 - roll2 * 60 : -165 - roll2 * 40;
+            } else {
+                px = (i % 2 == 0 ? -1 : 1) * (285 + roll * 70);
+                pz = -110 + (i - 20) / 2 * 52;
+            }
+            prop(kind, i, px, pz, 0.75 + roll2 * 0.55);
+        }
+        if (kind == STANDS) stands(excitement);
+        if (kind == SPACE) {
+            s.ball(-230, 120, -330, 46, 0xFF3A6CD8);
+            s.ball(250, 60, -300, 24, 0xFFD07A48);
+        } else if (game % 3 == 0) {
+            for (int side = -1; side <= 1; side += 2) { // hot air balloons drifting by
+                double px = side * 250 + Math.sin(now / 2600.0 + side) * 40, py = 105 + Math.sin(now / 900.0 + side) * 6;
+                s.ball(px, py, -250, 22, side < 0 ? 0xFFE8484E : 0xFFF2B230);
+                s.box(px, py - 32, -250, 10, 9, 10, 0xFF6A4020);
+            }
+        }
+    }
+
+    /** Terraced seating along the back with a bobbing crowd and waving flags. */
+    private static void stands(double excitement) {
+        for (int row = 0; row < 3; row++) {
+            double z = -122 - row * 17, y = -12 + row * 13;
+            solid(-240, -32, z - 17, 240, y, z, row % 2 == 0 ? 0xFF4A4660 : 0xFF3C3852);
+            for (int i = 0; i < 34; i++) {
+                double px = -232 + i * 14 + row % 2 * 7;
+                double jump = Math.max(0, Math.sin(now / (150.0 - excitement * 60) + i * 1.7 + row * 2.1))
+                        * (2 + excitement * 7);
+                int shirt = Arena.COLORS[(i * 3 + row * 5) % Arena.COLORS.length];
+                s.box(px, y + 4 + jump, z - 7, 7, 9, 5, shirt);
+                s.box(px, y + 11.5 + jump, z - 7, 5, 5, 5, i % 3 == 0 ? 0xFFB07850 : 0xFFE0AC80);
+            }
+        }
+        for (int i = 0; i < 7; i++) {
+            double px = -228 + i * 76, wave = Math.sin(now / 260.0 + i) * 4;
+            s.box(px, 38, -176, 3, 66, 3, 0xFFC8CCD8);
+            s.box(px + 11, 65 + wave, -175, 19, 12, 2, Arena.COLORS[i % Arena.COLORS.length]);
+        }
+    }
+
+    private static void prop(int kind, int i, double px, double pz, double size) {
+        double y = -32;
+        switch (kind) {
+            case ISLES -> {
+                s.box(px, y + 5, pz, 46 * size, 10, 30, 0xFFE8CC8A);
+                s.box(px, y + 18 * size, pz, 6, 30 * size, 6, 0xFF8A5A2E);
+                s.box(px, y + 34 * size, pz, 32 * size, 5, 14, 0xFF2E9A48);
+                s.box(px, y + 37 * size, pz, 14 * size, 5, 28 * size, 0xFF3CB45A);
+            }
+            case CRAGS, ICE -> {
+                int low = kind == ICE ? 0xFF7C9CC8 : 0xFF3E282C, high = kind == ICE ? 0xFFF4FAFF : 0xFF6A4448;
+                mountain(px, y, pz, 58 * size, 82 * size, low, high, i);
+                boulder(px - 30 * size, y, pz + 20, 13 * size, low, i + 3);
+                if (kind == CRAGS && i % 8 == 0) { // smoke off the tops
+                    for (int k = 0; k < 3; k++) {
+                        double q = (now / 2600.0 + k / 3.0 + i * 0.13) % 1, big = 8 + q * 14;
+                        s.box(px + q * 30, y + 84 * size + q * 60, pz, big, big, big,
+                                (int) ((1 - q) * 110) << 24 | 0x9A8890);
+                    }
+                }
+            }
+            case PINES -> {
+                s.box(px, y + 10, pz, 5, 20, 5, 0xFF4A3020);
+                for (int tier = 0; tier < 8; tier++) {
+                    double wide = (36 - tier * 4.2) * size, at = y + 16 + tier * 6.6 * size;
+                    Scene3D.Pose p = new Scene3D.Pose().move(px, at, pz).turnY(i + tier * 0.8);
+                    s.block(p, -wide / 2, 0, -wide / 2, wide / 2, 3.5 * size, wide / 2,
+                            tier % 2 == 0 ? 0xFF1C4A32 : 0xFF265C3C);
+                }
+            }
+            case TREES -> {
+                double sway = Math.sin(now / 900.0 + i) * 2;
+                s.box(px, y + 9 * size, pz, 8 * size, 18 * size, 8 * size, 0xFF5A3A20);
+                s.box(px, y + 25 * size, pz, 5.5 * size, 16 * size, 5.5 * size, 0xFF6A4626);
+                s.block(new Scene3D.Pose().move(px, y + 24 * size, pz).turnZ(0.7), -2, 0, -2, 2, 18 * size, 2, 0xFF5A3A20);
+                s.foliage(px - 13 * size + sway, y + 38 * size, pz, 15 * size, 0xFF2C6A30);
+                s.foliage(px + 13 * size + sway, y + 40 * size, pz + 2, 14 * size, 0xFF357834);
+                s.foliage(px + sway * 1.4, y + 52 * size, pz + 4, 18 * size, 0xFF44883A);
+                boulder(px + 24, y, pz + 16, 6 * size, 0xFF6A6C68, i);
+            }
+            case CITY -> {
+                double tall = (45 + (i * 53 % 60)) * size, wide = 30 + i * 7 % 22;
+                s.box(px, y + tall / 2, pz, wide, tall, 24, i % 2 == 0 ? 0xFF2A2E48 : 0xFF363252);
+                s.box(px, y + 5, pz + 1, wide + 5, 10, 26, 0xFF50546A); // stone ground floor
+                s.box(px, y + tall + 1.5, pz + 1, wide + 4, 3, 26, 0xFF5A5E78); // roof ledge
+                s.box(px - wide * 0.24, y + tall + 7, pz, 9, 8, 9, 0xFF6A6E80); // plant on the roof
+                for (double at = 10; at < tall - 6; at += 13) {
+                    for (int k = -1; k <= 1; k++) {
+                        if ((i + k + (int) at + (int) (now / 1700)) % 4 == 0) continue;
+                        s.box(px + k * wide * 0.28, y + at, pz + 13, 5, 6, 1, 0xFFFFE08A);
+                    }
+                }
+                s.box(px, y + tall + 7, pz, 2, 14, 2, 0xFF8890A8);
+                if (now / 600 % 2 == i % 2) s.box(px, y + tall + 15, pz, 5, 5, 5, 0xFFFF3040);
+            }
+            case MESA -> {
+                int[] layer = {0xFF8E4630, 0xFFB0603A, 0xFF9C5034, 0xFFC87848, 0xFFA85A38, 0xFFE09858};
+                for (int k = 0; k < 6; k++) { // bands of rock, each a little skewed
+                    double wide = (70 - k * 5 + (i * 7 + k * 13) % 9) * size;
+                    Scene3D.Pose p = new Scene3D.Pose().move(px, y + k * 9 * size, pz).turnY((i + k * 5) % 7 * 0.05 - 0.15);
+                    s.block(p, -wide / 2, 0, -18, wide / 2, 9 * size, 18, layer[k]);
+                }
+                boulder(px - 42 * size, y, pz + 24, 10 * size, 0xFFA0603C, i);
+                if (i % 3 == 0) { // a cactus
+                    s.box(px + 45, y + 18, pz + 24, 7, 36, 7, 0xFF3A8A4A);
+                    s.box(px + 52, y + 24, pz + 24, 11, 6, 6, 0xFF3A8A4A);
+                    s.box(px + 57, y + 31, pz + 24, 6, 16, 6, 0xFF3A8A4A);
+                }
+            }
+            case TOWERS -> {
+                s.box(px, y + 32 * size, pz, 28, 64 * size, 24, 0xFF6A6478);
+                for (int k = -1; k <= 1; k++) s.box(px + k * 11, y + 68 * size, pz, 7, 9, 24, 0xFF7C768A);
+                s.box(px, y + 45 * size, pz + 13, 6, 11, 1, 0xFFFFB030);
+                s.box(px, y + 80 * size + Math.sin(now / 90.0 + i) * 2, pz, 7, 10, 7, 0xFFFF8A20);
+            }
+            case DEAD -> {
+                s.box(px, y + 25 * size, pz, 7, 50 * size, 7, 0xFF3A3040);
+                s.box(px - 11, y + 36 * size, pz, 20, 4, 4, 0xFF3A3040);
+                s.box(px + 10, y + 45 * size, pz, 17, 4, 4, 0xFF3A3040);
+                s.box(px + 30, y + 9, pz + 14, 14, 18, 5, 0xFF6C6A7C);
+                if (i % 3 == 0) {
+                    double glow = y + 20 + Math.sin(now / 500.0 + i) * 8;
+                    s.box(px - 26, glow, pz + 10, 4, 4, 4, 0xFF90FFC0);
+                }
+            }
+            case CANDY -> {
+                s.box(px, y + 20 * size, pz, 5, 40 * size, 5, 0xFFFFFFFF);
+                int sweet = i % 3 == 0 ? 0xFFFF5A9A : i % 3 == 1 ? 0xFF5AD0F0 : 0xFFFFD040; // a square lollipop
+                s.box(px, y + 48 * size, pz, 34 * size, 24 * size, 8, sweet);
+                s.box(px, y + 48 * size, pz + 1, 24 * size, 34 * size, 8, sweet);
+                s.box(px, y + 48 * size, pz + 6, 14 * size, 14 * size, 2, 0xFFFFFFFF);
+            }
+            case SPACE -> {
+                double float_ = Math.sin(now / 1100.0 + i) * 7;
+                s.box(px, y + 45 + i * 17 % 70 + float_, pz, 26 * size, 14 * size, 18, 0xFF5A5C72);
+                s.box(px, y + 54 + i * 17 % 70 + float_, pz, 14 * size, 6, 12, 0xFF80849A);
+            }
+            default -> { // floodlights round a stadium
+                s.box(px, y + 35 * size, pz, 6, 70 * size, 6, 0xFF555A68);
+                s.box(px, y + 72 * size, pz, 28, 13, 8, 0xFFFFF4C0);
+            }
+        }
+    }
+
+    /** More of the place, far behind the show games and the boss fights. Call before the game's flush. */
+    static void around(Scene3D scene, int game, long time) {
+        s = scene;
+        now = time;
+        switch (game) {
+            case 0 -> { // a funfair: a big wheel and striped tents
+                for (int side = -1; side <= 1; side += 2) {
+                    double cx = side * 178, cy = 62, turn = time / 2600.0 * side;
+                    for (int i = 0; i < 12; i++) {
+                        double a = turn + i * TAU / 12;
+                        for (int k = 1; k <= 3; k++) {
+                            s.box(cx + Math.cos(a) * k * 18, cy + Math.sin(a) * k * 18, -262, 4, 4, 4, 0xFFC8CCE0);
+                        }
+                        s.box(cx + Math.cos(a) * 60, cy + Math.sin(a) * 60, -256, 14, 12, 8,
+                                Arena.COLORS[i % Arena.COLORS.length]);
+                    }
+                    s.box(cx, 20, -268, 8, 100, 8, 0xFF8890A8);
+                    for (int tier = 0; tier < 4; tier++) {
+                        s.box(side * 150, tier * 11 - 8, -215, 70 - tier * 17, 11, 40,
+                                tier % 2 == 0 ? 0xFFE8384F : 0xFFF8F4EC);
+                    }
+                }
+            }
+            case 1 -> { // a factory: turning cogs and smoking chimneys
+                for (int i = 0; i < 6; i++) {
+                    double px = -300 + i * 120, tall = 60 + i % 3 * 22;
+                    s.box(px, tall / 2 - 10, -250, 30, tall, 26, i % 2 == 0 ? 0xFF4A4E60 : 0xFF5A4A48);
+                    s.box(px, tall - 6, -250, 36, 7, 30, 0xFFFFB020);
+                    for (int k = 0; k < 4; k++) {
+                        double q = (time / 2000.0 + k * 0.25 + i * 0.17) % 1, big = 9 + q * 18;
+                        s.box(px + q * 30, tall + q * 55, -250, big, big, big, (int) ((1 - q) * 130) << 24 | 0x9A9AA8);
+                    }
+                    for (int k = 0; k < 8; k++) {
+                        double a = time / 900.0 * (i % 2 == 0 ? 1 : -1) + k * TAU / 8;
+                        s.box(px + 60 + Math.cos(a) * 24, 18 + Math.sin(a) * 24, -225, 10, 10, 8, 0xFF9AA0B4);
+                    }
+                }
+            }
+            case 7 -> { // rock spires and lava falls ringing the crater
+                for (int i = 0; i < 12; i++) {
+                    double px = -330 + i * 60, tall = 50 + i * 37 % 50;
+                    s.box(px, tall / 2 - 75, -430 - i % 2 * 35, 40, tall, 30, i % 2 == 0 ? 0xFF2E1A1C : 0xFF3C2224);
+                    if (i % 3 == 1) {
+                        for (int k = 0; k < 6; k++) {
+                            double q = (time / 900.0 + k / 6.0) % 1;
+                            s.box(px, tall - 77 - q * tall, -412, 9, 12, 3, k % 2 == 0 ? 0xFFFF7A18 : 0xFFFFC040);
+                        }
+                    }
+                }
+            }
+            case 8, 9 -> { // two rows of people watching from the back
+                for (int row = 0; row < 2; row++) {
+                    double z = -250 - row * 24, floor = -34 + row * 12;
+                    for (int i = 0; i < 6; i++) { // the step this row sits on
+                        s.box(-200 + i * 80, floor - 14, z, 80, 16, 20, row == 0 ? 0xFF2C2440 : 0xFF382C50);
+                    }
+                    for (int i = 0; i < 34; i++) {
+                        double px = -231 + i * 14 + row * 7;
+                        double jump = Math.max(0, Math.sin(time / 150.0 + i * 1.7 + row * 2.1)) * 4;
+                        s.box(px, floor + jump, z, 7, 9, 5, Arena.COLORS[(i * 3 + row * 5) % Arena.COLORS.length]);
+                        s.box(px, floor + 7.5 + jump, z, 5, 5, 5, 0xFFE0AC80);
+                    }
+                }
+            }
+            case 50, 51, 52 -> { // an outer ring of towers with fires on top
+                int stone = game == 50 ? 0xFF4A4460 : game == 51 ? 0xFF3A2422 : 0xFF342C48;
+                int flame = game == 50 ? 0xFFFFC030 : game == 51 ? 0xFFFF6A18 : 0xFFB45CFF;
+                for (int i = 0; i < 9; i++) {
+                    double px = -320 + i * 80, tall = 70 + i % 3 * 26;
+                    s.box(px, tall / 2 - 20, -210 - i % 2 * 30, 30, tall, 26, stone);
+                    s.box(px, tall - 16, -210 - i % 2 * 30, 38, 8, 32, stone);
+                    s.box(px, tall - 2 + Math.sin(time / 90.0 + i) * 3, -210 - i % 2 * 30, 12, 18, 12, flame);
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    /** A peak built of tilted, turned layers, so no two edges line up; the top ones are the high colour. */
+    private static void mountain(double px, double y, double pz, double wide, double tall, int low, int high, int salt) {
+        int layers = 7;
+        for (int k = 0; k < layers; k++) {
+            double f = (double) k / layers, half = wide / 2 * (1 - f * 0.9);
+            double lean = Math.sin(salt * 3.7 + k * 2.1) * wide * 0.07;
+            Scene3D.Pose p = new Scene3D.Pose().move(px + lean, y + tall * f, pz)
+                    .turnY(salt * 1.3 + k * 0.7).turnZ(Math.sin(salt + k * 1.9) * 0.07);
+            s.block(p, -half, -2, -half * 0.7, half, tall / layers + 1, half * 0.7,
+                    k >= layers - 3 ? high : k % 2 == 0 ? low : tone(low, 1.18));
+        }
+    }
+
+    private static void boulder(double px, double y, double pz, double big, int color, int salt) {
+        Scene3D.Pose p = new Scene3D.Pose().move(px, y + big * 0.4, pz).turnY(salt * 1.7).turnZ(0.25);
+        s.block(p, -big, -big * 0.6, -big * 0.7, big, big * 0.6, big * 0.7, color);
+        Scene3D.Pose q = new Scene3D.Pose().move(px + big * 0.7, y + big * 0.3, pz + big * 0.5).turnY(salt * 0.9).turnX(0.3);
+        s.block(q, -big * 0.55, -big * 0.4, -big * 0.5, big * 0.55, big * 0.4, big * 0.5, tone(color, 0.85));
+    }
+
+    /** Things lying on a floor: patches of wear, pebbles, and blades of grass if it is green. */
+    private static void litter(double z0, double z1, DoubleFunction<double[]> span, double top, int color) {
+        int red = color >> 16 & 255, green = color >> 8 & 255, blue = color & 255;
+        boolean grass = green > red * 1.15 && green > blue * 1.15;
+        boolean water = blue > red * 1.4 && blue > green * 1.05;
+        if (water || color >>> 24 != 255) return;
+        double area = z1 - z0;
+        for (int i = 0; i < 50; i++) {
+            double z = z0 + ((i * 0.7548776 + 0.13) % 1) * area;
+            double[] at = span.apply(z);
+            double x = at[0] + 4 + ((i * 0.6180339 + 0.31) % 1) * Math.max(0, at[1] - at[0] - 8);
+            if (i < 22) { // patches, turned every which way
+                Scene3D.Pose p = new Scene3D.Pose().move(x, top + 0.06, z).turnY(i * 1.1);
+                s.blockNow(p, -5 - i % 7, 0, -2 - i % 4, 5 + i % 7, 0.04, 2 + i % 4,
+                        i % 2 == 0 ? 0x26000000 : 0x18FFFFFF);
+            } else if (grass) {
+                slab(x - 0.6, z - 0.6, x + 0.6, z + 0.6, top + 2 + i % 3, tone(color, i % 2 == 0 ? 1.35 : 0.8));
+                solid(x - 0.5, top, z - 0.5, x + 0.5, top + 2 + i % 3, z + 0.5, tone(color, 0.9));
+            } else if (i < 36) {
+                solid(x - 1.2, top, z - 1, x + 1.2, top + 0.9, z + 1, tone(color, i % 2 == 0 ? 1.25 : 0.65));
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- what the ground is made of
 
     private static int tone(int color, double light) {
@@ -111,7 +431,10 @@ final class Scenery {
         }
         if (deep < 2) return;
         double[] middle = span.apply((z0 + z1) / 2);
-        if (middle[1] - middle[0] >= 180) texture(z0, z1, span, top, color);
+        if (middle[1] - middle[0] >= 180) {
+            texture(z0, z1, span, top, color);
+            litter(z0, z1, span, top, color);
+        }
     }
 
     /** A wobbly oval piece of ground. */

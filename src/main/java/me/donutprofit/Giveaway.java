@@ -7,13 +7,21 @@ import java.util.*;
 
 /** The timer, who has entered, the winner and the on-screen box. */
 final class Giveaway {
-    static final String[] STYLES = {"Classic", "Banner", "Neon", "Gold", "Card"};
+    static final String[] STYLES = {"Classic", "Banner", "Neon", "Gold", "Card",
+            "Showcase", "Ticket", "Jackpot", "Glass", "Arcade"};
     static final String[] CORNERS = {"Top Left", "Top Middle", "Top Right", "Bottom Left", "Bottom Right"};
 
-    static final String[] CARD_COLORS = {"Aqua", "Sunset", "Emerald", "Galaxy", "Ruby"};
+    static final String[] CARD_COLORS = {"Aqua", "Sunset", "Emerald", "Galaxy", "Ruby",
+            "Gold", "Ice", "Toxic", "Rose", "Mono", "Royal", "Lava"};
     // the two ends of each colour's fade
     private static final int[][] CARD = {{0xFF00E1D0, 0xFF2878FF}, {0xFFFF3D8B, 0xFFFF9A2E}, {0xFF2BFF88, 0xFF00A7A0},
-            {0xFFB04CFF, 0xFF4A5CFF}, {0xFFFF2E4C, 0xFFFFC23A}};
+            {0xFFB04CFF, 0xFF4A5CFF}, {0xFFFF2E4C, 0xFFFFC23A},
+            {0xFFFFC21A, 0xFFFFE87A}, {0xFF9AD8FF, 0xFFE8F8FF}, {0xFF8CFF2A, 0xFFD8FF3A}, {0xFFFF6AA8, 0xFFFFB8D0},
+            {0xFFE8E8F0, 0xFF8890A0}, {0xFF6A3CFF, 0xFFFFC23A}, {0xFFFF3A10, 0xFFFFA020}};
+
+    static int[] colours(int which) {
+        return CARD[which];
+    }
 
     static boolean running;
     static String winner;
@@ -86,8 +94,8 @@ final class Giveaway {
 
     /** Left, top, width and height of the giveaway box: where it was dragged, or its corner. */
     static int[] box(int screenWidth, int screenHeight) {
-        boolean card = Settings.giveawayStyle == 4;
-        int w = card ? 156 : 150, h = card ? 72 : 50, c = Settings.giveawayCorner;
+        int[] size = size();
+        int w = size[0], h = size[1], c = Settings.giveawayCorner;
         if (Settings.boxX >= 0) {
             return new int[]{Math.round(Settings.boxX * (screenWidth - w)),
                     Math.round(Settings.boxY * (screenHeight - h)), w, h};
@@ -97,13 +105,66 @@ final class Giveaway {
         return new int[]{x, y, w, h};
     }
 
+    /** Width and height of the chosen style. */
+    static int[] size() {
+        return switch (Settings.giveawayStyle) {
+            case 4 -> new int[]{156, 72};
+            case 5 -> new int[]{176, 86};
+            case 6 -> new int[]{170, 64};
+            case 7 -> new int[]{150, 82};
+            case 8 -> new int[]{160, 68};
+            case 9 -> new int[]{164, 68};
+            default -> new int[]{150, 62};
+        };
+    }
+
+    private static String say() {
+        return "Say " + Settings.command + " (your ign)";
+    }
+
+    private static String toWin() {
+        return Settings.prize.isBlank() ? "to win!" : "to win " + Settings.prize.trim();
+    }
+
+    private static boolean done() {
+        return !running && winner != null;
+    }
+
+    private static long left() {
+        return running ? Math.max(0, endAt - System.currentTimeMillis()) : done() ? 0 : Settings.giveawaySeconds * 1000L;
+    }
+
+    private static String clock() {
+        long secs = (left() + 999) / 1000;
+        return secs / 60 + ":" + String.format("%02d", secs % 60);
+    }
+
+    /** Text centred on cx, as big as asked but never wider than the room. */
+    private static void fit(GuiGraphics g, net.minecraft.client.gui.Font font, String text, float cx, float y,
+                            float scale, int room, int color) {
+        float s = Math.min(scale, room / (float) Math.max(1, font.width(text)));
+        g.pose().pushMatrix();
+        g.pose().translate(cx - font.width(text) * s / 2F, y);
+        g.pose().scale(s, s);
+        g.drawString(font, text, 0, 0, color);
+        g.pose().popMatrix();
+    }
+
     static void draw(GuiGraphics g, int x, int y) {
         var font = Minecraft.getInstance().font;
-        if (Settings.giveawayStyle == 4) {
-            card(g, font, x, y);
-            return;
+        switch (Settings.giveawayStyle) {
+            case 4 -> card(g, font, x, y);
+            case 5 -> showcase(g, font, x, y);
+            case 6 -> ticket(g, font, x, y);
+            case 7 -> jackpot(g, font, x, y);
+            case 8 -> glass(g, font, x, y);
+            case 9 -> arcade(g, font, x, y);
+            default -> simple(g, font, x, y);
         }
-        int w = 150, h = 50, style = Settings.giveawayStyle;
+    }
+
+    private static void simple(GuiGraphics g, net.minecraft.client.gui.Font font, int x, int y) {
+        int w = 150, h = 62, style = Settings.giveawayStyle;
         int title = Ui.TEXT, accent = Ui.GREEN;
         if (style == 0) {
             Ui.round(g, x, y, w, h, 0xC0101412);
@@ -121,13 +182,133 @@ final class Giveaway {
             title = 0xFFFFD700;
             accent = 0xFFFFE680;
         }
-        boolean done = !running && winner != null;
-        long left = running ? Math.max(0, (endAt - System.currentTimeMillis()) / 1000)
-                : (long) Settings.giveawaySeconds;
-        g.drawCenteredString(font, done ? "WINNER!" : "GIVEAWAY  " + left / 60 + ":" + String.format("%02d", left % 60),
-                x + w / 2, y + 6, title);
-        g.drawCenteredString(font, done ? winner : "Type " + Settings.command + " YourIGN", x + w / 2, y + 22, accent);
-        g.drawCenteredString(font, "Entries: " + entries.size(), x + w / 2, y + 36, Ui.DIM);
+        fit(g, font, done() ? "WINNER!" : "GIVEAWAY  " + clock(), x + w / 2F, y + 6, 1F, w - 8, title);
+        fit(g, font, done() ? winner : say(), x + w / 2F, y + 21, 1F, w - 8, accent);
+        fit(g, font, toWin(), x + w / 2F, y + 34, 1F, w - 8, 0xFFFFD23F);
+        fit(g, font, "Entries: " + entries.size(), x + w / 2F, y + 48, 1F, w - 8, Ui.DIM);
+    }
+
+    /** Big title, a pill with what to type, the count and time down the side, and the latest people in. */
+    private static void showcase(GuiGraphics g, net.minecraft.client.gui.Font font, int x, int y) {
+        int[] c = CARD[Settings.giveawayColor];
+        int w = 176, top = 54;
+        Ui.round(g, x - 1, y - 1, w + 2, top + 2, c[0]);
+        Ui.round(g, x, y, w, top, 0xF6121016);
+        String head = Settings.prize.isBlank() ? "GIVEAWAY" : Settings.prize.trim() + " GIVEAWAY";
+        fit(g, font, head, x + 65, y + 6, 1.4F, 120, c[1]);
+        fit(g, font, done() ? "We have a winner!" : running ? "Random winner" : "Entries closed", x + 65, y + 21, 0.9F,
+                120, 0xFFB8BCC8);
+        Ui.round(g, x + 5, y + 34, 120, 15, c[0]);
+        fit(g, font, done() ? winner : say(), x + 65, y + 38, 1F, 112, dark(c[0]) ? 0xFFFFFFFF : 0xFF101014);
+        g.fill(x + 130, y + 5, x + 131, y + top - 5, 0x50FFFFFF);
+        fit(g, font, String.valueOf(entries.size()), x + 153, y + 7, 1.8F, 40, 0xFF55FF77);
+        fit(g, font, "joined", x + 153, y + 25, 0.9F, 40, 0xFFE0E0E0);
+        fit(g, font, clock(), x + 153, y + 38, 1.2F, 40, 0xFFFFD23F);
+        List<String> all = new ArrayList<>(entries.values());
+        for (int i = 0; i < 4; i++) { // the newest first
+            int bx = x + (i % 2) * 89, by = y + top + 3 + (i / 2) * 15, at = all.size() - 1 - i;
+            Ui.round(g, bx, by, 87, 13, 0xF0121016);
+            g.fill(bx, by + 2, bx + 1, by + 11, c[0]);
+            if (at < 0) {
+                g.drawString(font, "...", bx + 6, by + 2, 0xFF606470);
+                continue;
+            }
+            var skin = Popups.skinOf(Minecraft.getInstance(), all.get(at)).body().texturePath();
+            g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, skin, bx + 3, by + 2, 8, 8, 9, 9, 8, 8, 64, 64);
+            g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, skin, bx + 3, by + 2, 40, 8, 9, 9, 8, 8, 64, 64);
+            String number = "#" + (at + 1);
+            g.drawString(font, number, bx + 84 - font.width(number), by + 3, c[1]);
+            g.drawString(font, font.plainSubstrByWidth(all.get(at), 69 - font.width(number)), bx + 15, by + 3,
+                    0xFFFFFFFF);
+        }
+    }
+
+    /** A raffle ticket: notched edges and a tear-off stub with the count. */
+    private static void ticket(GuiGraphics g, net.minecraft.client.gui.Font font, int x, int y) {
+        int[] c = CARD[Settings.giveawayColor];
+        int w = 170, h = 64;
+        for (int i = 0; i < w; i++) {
+            int notch = i < 3 || i >= w - 3 ? 3 - Math.min(i, w - 1 - i) : 0;
+            g.fill(x + i, y + notch, x + i + 1, y + h - notch, mix(c[0], c[1], i / (double) w));
+        }
+        g.fill(x + 4, y + 4, x + 124, y + h - 4, 0xE8101014);
+        g.fill(x + 128, y + 4, x + w - 4, y + h - 4, 0xE8101014);
+        for (int i = y + 2; i < y + h - 2; i += 5) g.fill(x + 125, i, x + 127, i + 2, 0xFFFFFFFF);
+        fit(g, font, done() ? "WINNER!" : "\u2605 GIVEAWAY \u2605", x + 64, y + 9, 1.1F, 112, c[0]);
+        fit(g, font, done() ? winner : say(), x + 64, y + 26, 1F, 112, 0xFFFFFFFF);
+        fit(g, font, toWin(), x + 64, y + 42, 1.2F, 112, 0xFFFFD23F);
+        fit(g, font, String.valueOf(entries.size()), x + 147, y + 13, 1.6F, 34, 0xFFFFFFFF);
+        fit(g, font, "IN", x + 147, y + 29, 0.9F, 34, 0xFF9CA0B0);
+        fit(g, font, clock(), x + 147, y + 44, 1F, 34, c[1]);
+    }
+
+    /** Marquee lights chasing round the edge, the prize huge in the middle. */
+    private static void jackpot(GuiGraphics g, net.minecraft.client.gui.Font font, int x, int y) {
+        int[] c = CARD[Settings.giveawayColor];
+        int w = 150, h = 82;
+        long now = System.currentTimeMillis();
+        Ui.round(g, x, y, w, h, 0xF4160810);
+        Ui.outline(g, x + 7, y + 7, w - 14, h - 14, c[0]);
+        int n = 0;
+        for (int i = 3; i < w - 3; i += 10, n++) bulb(g, x + i, y + 2, (n + now / 180) % 3 == 0, c);
+        for (int i = 3; i < h - 3; i += 10, n++) bulb(g, x + w - 5, y + i, (n + now / 180) % 3 == 0, c);
+        for (int i = w - 6; i > 3; i -= 10, n++) bulb(g, x + i, y + h - 5, (n + now / 180) % 3 == 0, c);
+        for (int i = h - 6; i > 3; i -= 10, n++) bulb(g, x + 2, y + i, (n + now / 180) % 3 == 0, c);
+        fit(g, font, done() ? "WINNER!" : "GIVEAWAY " + clock(), x + w / 2F, y + 11, 1F, w - 22, 0xFFFFFFFF);
+        String big = done() ? winner : Settings.prize.isBlank() ? "JACKPOT" : Settings.prize.trim();
+        fit(g, font, big, x + w / 2F, y + 24, 2.4F, w - 22, c[1]);
+        fit(g, font, say(), x + w / 2F, y + 47, 1F, w - 20, 0xFFFFD23F);
+        fit(g, font, entries.size() + " joined", x + w / 2F, y + 61, 0.9F, w - 20, 0xFFB8BCC8);
+    }
+
+    private static void bulb(GuiGraphics g, int x, int y, boolean lit, int[] c) {
+        if (lit) g.fill(x - 1, y - 1, x + 4, y + 4, 0x60000000 | c[1] & 0xFFFFFF);
+        g.fill(x, y, x + 3, y + 3, lit ? 0xFFFFFFFF : c[0]);
+    }
+
+    /** Clear frosted glass with a thin coloured bar that runs down with the time. */
+    private static void glass(GuiGraphics g, net.minecraft.client.gui.Font font, int x, int y) {
+        int[] c = CARD[Settings.giveawayColor];
+        int w = 160, h = 68;
+        Ui.round(g, x, y, w, h, 0x70203048);
+        g.fillGradient(x + 3, y + 2, x + w - 3, y + h / 2, 0x38FFFFFF, 0x06FFFFFF);
+        Ui.outline(g, x, y, w, h, 0x80FFFFFF);
+        g.fill(x + 5, y + 7, x + 8, y + h - 12, c[0]);
+        fit(g, font, done() ? "WINNER" : "GIVEAWAY", x + w / 2F, y + 6, 1.2F, w - 24, 0xFFFFFFFF);
+        fit(g, font, done() ? winner : say(), x + w / 2F, y + 21, 1F, w - 22, c[0]);
+        fit(g, font, toWin(), x + w / 2F, y + 34, 1F, w - 22, 0xFFFFE890);
+        g.drawString(font, entries.size() + " joined", x + 13, y + 48, 0xFFD0D4E0);
+        g.drawString(font, clock(), x + w - 8 - font.width(clock()), y + 48, c[1]);
+        double part = Math.max(0, Math.min(1, left() / (Settings.giveawaySeconds * 1000.0)));
+        g.fill(x + 6, y + h - 7, x + w - 6, y + h - 4, 0x40FFFFFF);
+        int fill = (int) ((w - 12) * part);
+        for (int i = 0; i < fill; i++) g.fill(x + 6 + i, y + h - 7, x + 7 + i, y + h - 4, mix(c[0], c[1], i / (double) w));
+    }
+
+    /** An old arcade cabinet: scanlines, a blinking prompt and blocks counting down. */
+    private static void arcade(GuiGraphics g, net.minecraft.client.gui.Font font, int x, int y) {
+        int[] c = CARD[Settings.giveawayColor];
+        int w = 164, h = 68;
+        long now = System.currentTimeMillis();
+        g.fill(x, y, x + w, y + h, c[0]);
+        g.fill(x + 2, y + 2, x + w - 2, y + h - 2, c[1]);
+        g.fill(x + 4, y + 4, x + w - 4, y + h - 4, 0xFF06060C);
+        fit(g, font, done() ? "* YOU WIN *" : "* GIVEAWAY *", x + w / 2F, y + 8, 1.2F, w - 16, c[1]);
+        int blink = done() || (now / 500) % 2 == 0 ? 0xFFFFFFFF : c[0];
+        fit(g, font, done() ? winner : say(), x + w / 2F, y + 23, 1F, w - 14, blink);
+        fit(g, font, toWin(), x + w / 2F, y + 36, 1F, w - 14, 0xFF6CFF5A);
+        double part = Math.max(0, Math.min(1, left() / (Settings.giveawaySeconds * 1000.0)));
+        for (int i = 0; i < 12; i++) {
+            g.fill(x + 9 + i * 6, y + 51, x + 13 + i * 6, y + 59, i < Math.ceil(part * 12) ? c[0] : 0xFF202434);
+        }
+        g.drawString(font, clock(), x + 85, y + 51, 0xFFFFFFFF);
+        String in = "x" + entries.size();
+        g.drawString(font, in, x + w - 9 - font.width(in), y + 51, 0xFFFFD23F);
+        for (int i = y + 4; i < y + h - 4; i += 3) g.fill(x + 4, i, x + w - 4, i + 1, 0x30000000);
+    }
+
+    private static boolean dark(int c) {
+        return ((c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255)) / 10 < 140;
     }
 
     /** A tall card: the prize across a fading header, whether entries are open, the time running out, and who's in. */
@@ -168,7 +349,7 @@ final class Giveaway {
         if (fill > 0) g.fill(x + 7, y + 33, x + 7 + fill, y + 34, 0x66FFFFFF);
 
         g.fill(x + 7, y + 43, x + w - 7, y + 56, 0x30FFFFFF);
-        String middle = done ? winner : "Type " + Settings.command + " (ign)";
+        String middle = done ? winner : "Say " + Settings.command + " (your ign)";
         g.drawCenteredString(font, middle, x + w / 2, y + 46, done ? 0xFFFFD23F : 0xFFFFFFFF);
 
         g.drawString(font, done ? "Congrats!" : "Good luck!", x + 7, y + 60, Ui.DIM);

@@ -124,6 +124,7 @@ final class ArenaShows {
 
         s.sky(x, y, w, h, 0xFF150A36, 0xFF6B2A6E, 34);
         s.skyline(x, y, w, (int) (h * 0.47), 0xFF241046, 40, true);
+        Scenery.around(s, 0, now);
         g.fillGradient(x, y + (int) (h * 0.47), x + w, y + h, 0xFF2A1240, 0xFF0C0616);
         for (int i = 0; i < 26; i++) { // strings of party lights
             double f = i / 25.0;
@@ -208,6 +209,7 @@ final class ArenaShows {
         int shining = color(under % n);
 
         s.sky(x, y, w, h, 0xFF101018, 0xFF2A2338, 0);
+        Scenery.around(s, 1, now);
         for (int i = 0; i < 9; i++) { // vault wall
             int wx = x + i * 40 - (int) ((at * 9) % 40);
             g.fillGradient(wx + 2, y + 2, wx + 38, y + 84, 0xFF2C2A3C, 0xFF191824);

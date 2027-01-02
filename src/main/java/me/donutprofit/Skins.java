@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Arrays;
 import java.util.ArrayList;
 import com.mojang.math.Axis;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.Items;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
@@ -19,7 +21,7 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 
 /**
- * Fifty goofy characters. The one you wear is a 3D model that walks; the sheet of pictures of them,
+ * Seventy goofy characters. The one you wear is a 3D model that walks; the sheet of pictures of them,
  * sixteen across and four to each, is for the Skins tab.
  * The one picked is worn by your own player, which only you can see.
  */
@@ -37,8 +39,9 @@ public final class Skins {
             "Cobby Corn", "Rocky Rock", "Clive Cloud", "Sunny Sam",
             "Luna Moon", "Stu Star", "Gus Ghost", "Sol Slime",
             "Ken Cone", "Rita Roll", "Sonny Sock", "Barry Bin",
-            "Rick Brick", "Lou Bulb"};
-    static final int WIDE = 128, TALL = 144, FEET = 138; // one picture, and where its shoes touch the ground
+            "Rick Brick", "Lou Bulb",
+            "Pip the Pea", "Bolt the Robot", "Ninja Nico", "Astro Ava", "Percy Penguin", "Freddo Frog", "Derek Duck", "Barney Bear", "Mittens Cat", "Bamboo Bo", "Zed the Alien", "Skully", "Wally Wizard", "Sir Kev", "Shaun Shark", "Chilly the Snowman", "Dex Dino", "Bo Bunny", "Axel Axolotl", "Buzz Bee"};
+    static final int WIDE = 128, TALL = 144, FEET = 138, ROWS = 18; // one picture, and where its shoes touch the ground
     static final Identifier SHEET = Identifier.fromNamespaceAndPath("donutprofit", "textures/gui/skins.png");
     private static final int PER_PAGE = 10;
     private static int page;
@@ -48,7 +51,7 @@ public final class Skins {
     static void blit(GuiGraphics g, int who, int frame, int x, int y, int w, int h) {
         int n = who * 4 + frame;
         g.blit(RenderPipelines.GUI_TEXTURED, SHEET, x, y, n % 16 * WIDE, n / 16 * TALL, w, h, WIDE, TALL,
-                16 * WIDE, 13 * TALL);
+                16 * WIDE, ROWS * TALL);
     }
 
     static void page(MenuScreen m, GuiGraphics g, Font font, int x, int y, int w, int bottom) {
@@ -89,10 +92,15 @@ public final class Skins {
         }
     }
 
+    /** How big each one is next to the rest: the pea is tiny. */
+    static float size(int who) {
+        return NAMES[who].equals("Pip the Pea") ? 0.45F : 1F;
+    }
+
     // ---------- the 3D character you wear ----------
 
     private static final float BLOCKS = 1.8F / 31F; // one unit of a character, in blocks: about as tall as a player
-    private static final float WHITE_U = 15.5F / 16F, WHITE_V = 12.5F / 13F; // a white patch on the sheet
+    private static final float WHITE_U = 15.5F / 16F, WHITE_V = (ROWS - 0.5F) / ROWS; // a white patch on the sheet
 
     /** A four-cornered piece: corners and the way each faces, as x y z nx ny nz, and a colour for each corner. */
     private record Quad(float[] v, int[] color) {}
@@ -100,7 +108,7 @@ public final class Skins {
     /** What the walking arms and legs need to know about a character. */
     private record Shape(List<Quad> body, int main, int limb, int shoe, double armOut, double armHigh, double hip) {}
 
-    private static final Shape[] SHAPES = new Shape[50];
+    private static final Shape[] SHAPES = new Shape[NAMES.length];
 
     /** Draws the character where your own player would be. True if it did, so the player should not be drawn. */
     public static boolean wear(LivingEntityRenderState state, PoseStack pose, SubmitNodeCollector out,
@@ -111,12 +119,31 @@ public final class Skins {
 
         Shape shape = shape(Settings.character);
         double walk = Math.min(1, state.walkAnimationSpeed * 1.1), step = state.walkAnimationPos * 0.6662;
-        List<Quad> quads = figure(shape, step, walk, state.ageInTicks);
+        // how far into swimming and into gliding, 0 to 1, read from your own player
+        float partial = Math.max(0F, Math.min(1F, state.ageInTicks - player.tickCount));
+        double fly = 0;
+        if (player.isFallFlying()) {
+            double t = player.getFallFlyingTicks() + partial;
+            fly = Math.max(0, Math.min(1, t * t / 100));
+        }
+        double swim = fly > 0 ? 0 : player.getSwimAmount(partial);
+        boolean tread = fly == 0 && swim == 0 && player.isInWater() && !player.onGround();
+        boolean wings = player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
+        List<Quad> quads = figure(shape, step, walk, state.ageInTicks, swim, fly, wings, tread);
         int light = state.lightCoords;
 
         pose.pushPose();
         pose.mulPose(Axis.YP.rotationDegrees(-state.bodyRot)); // face the way you face
-        pose.scale(BLOCKS, BLOCKS, BLOCKS);
+        float big = size(Settings.character);
+        double flat = Math.max(swim, fly);
+        if (flat > 0) { // tip over about the middle, head first, following where you look
+            double look = fly > 0 || player.isInWater() ? player.getXRot() : 0;
+            float middle = top(shape) * BLOCKS * big / 2F;
+            pose.translate(0F, (float) (middle + (0.35 - middle) * flat), 0F);
+            pose.mulPose(Axis.XP.rotationDegrees((float) (flat * (90 + look))));
+            pose.translate(0F, -middle, 0F);
+        }
+        pose.scale(BLOCKS * big, BLOCKS * big, BLOCKS * big);
         out.submitCustomGeometry(pose, RenderTypes.entityCutoutNoCull(SHEET), (at, buffer) -> {
             for (Quad q : quads) {
                 for (int i = 0; i < 24; i += 6) corner(buffer, at, q.v(), i, q.color()[i / 6], light);
@@ -168,19 +195,33 @@ public final class Skins {
     }
 
     /** The whole character at one moment: the body swaying over two jointed legs, arms swinging against them. */
-    private static List<Quad> figure(Shape s, double step, double walk, double age) {
+    private static List<Quad> figure(Shape s, double step, double walk, double age, double swim, double fly,
+                                     boolean wings, boolean tread) {
+        double flat = Math.max(swim, fly);
         List<Quad> limbs = new ArrayList<>();
         double hip = s.hip() + 2.5, leg = (hip - 1.6) / 2, low = 99;
         double[][] legs = new double[2][];
         for (int i = 0; i < 2; i++) {
             double q = step + i * Math.PI;
             double swing = Math.sin(q) * 0.62 * walk, bend = Math.max(0, Math.cos(q)) * 1.15 * walk;
+            // swimming: quick flutter kicks. Gliding: legs straight out behind
+            double kick = age * 0.75 + i * Math.PI;
+            swing = swing * (1 - flat) + swim * Math.sin(kick) * 0.5 + fly * (i == 0 ? -0.04 : 0.04);
+            bend = bend * (1 - flat) + swim * (0.2 + 0.2 * Math.cos(kick));
             double kneeY = hip - leg * Math.cos(swing), kneeZ = leg * Math.sin(swing);
             double footY = kneeY - leg * Math.cos(swing - bend), footZ = kneeZ + leg * Math.sin(swing - bend);
+            if (tread) { // pedalling under the water
+                swing = Math.sin(age * 0.3 + i * Math.PI) * 0.6;
+                bend = 0.6 + 0.4 * Math.cos(age * 0.3 + i * Math.PI);
+                kneeY = hip - leg * Math.cos(swing);
+                kneeZ = leg * Math.sin(swing);
+                footY = kneeY - leg * Math.cos(swing - bend);
+                footZ = kneeZ + leg * Math.sin(swing - bend);
+            }
             low = Math.min(low, footY);
             legs[i] = new double[]{kneeY, kneeZ, footY, footZ};
         }
-        double drop = low - 1.75; // so the lower shoe is always on the ground
+        double drop = tread ? 0 : (low - 1.75) * (1 - flat); // so the lower shoe is always on the ground
         int shoe = s.shoe(), skin = s.limb(), white = 0xFFF4F2EE;
         for (int i = 0; i < 2; i++) {
             int side = i == 0 ? -1 : 1;
@@ -211,6 +252,19 @@ public final class Skins {
         for (int side = -1; side <= 1; side += 2) {
             double q = step + (side > 0 ? 0 : Math.PI);
             double swing = Math.sin(q) * 0.7 * walk, bend = 0.25 + 0.45 * walk, up = 5;
+            if (swim > 0) { // front crawl: each arm goes right round, over the head and back down
+                double stroke = (age * 0.32 + (side > 0 ? 0 : Math.PI)) % (Math.PI * 2);
+                if (stroke > Math.PI) stroke -= Math.PI * 2;
+                double mix = swim < 1 ? swim : 1;
+                swing = swing * (1 - mix) + stroke * mix;
+                bend = bend * (1 - mix) + 0.25 * mix;
+            }
+            if (tread) { // arms sweeping in front to stay up
+                swing = 0.9 + Math.sin(age * 0.3) * 0.35;
+                bend = 0.7 + Math.cos(age * 0.3) * 0.35;
+            }
+            swing = swing * (1 - fly) - 0.12 * fly; // gliding: arms back along the sides
+            bend = bend * (1 - fly) + 0.05 * fly;
             double[] top = {side * (s.armOut() - 1), s.armHigh() + breath - drop, 0};
             double[] elbow = {side * (s.armOut() + 2.2), s.armHigh() + breath - drop - up * Math.cos(swing),
                     up * Math.sin(swing)};
@@ -243,7 +297,45 @@ public final class Skins {
             all.add(new Quad(moved, quad.color()));
         }
         all.addAll(limbs);
+        if (wings) elytra(all, s, drop, fly);
         return all;
+    }
+
+    /** Two elytra wings on the back: folded down when walking, spread wide when gliding. */
+    private static void elytra(List<Quad> out, Shape s, double drop, double open) {
+        double high = s.armHigh() + 1.5, back = 0;
+        for (Quad q : s.body()) { // sit just behind whatever shape the back is at shoulder height
+            for (int i = 0; i < 24; i += 6) {
+                if (Math.abs(q.v()[i]) < 3 && Math.abs(q.v()[i + 1] - s.armHigh()) < 3) back = Math.min(back, q.v()[i + 2]);
+            }
+        }
+        double angle = 0.22 + 1.15 * open, cos = Math.cos(angle), sin = Math.sin(angle), size = 1.15 + 0.35 * open;
+        // outline of one wing: across from the spine, and down from the shoulder
+        double[][] outline = {{0, 0}, {4.6, -0.6}, {5.8, -7}, {3.8, -14.5}, {1.6, -11}, {-0.4, -5}};
+        int[][] faces = {{0, 1, 2, 5}, {5, 2, 3, 4}};
+        for (int side = -1; side <= 1; side += 2) {
+            for (int f = 0; f < 2; f++) {
+                float[] v = new float[24];
+                for (int c = 0; c < 4; c++) {
+                    double u = outline[faces[f][c]][0] * size, d = outline[faces[f][c]][1] * size;
+                    v[c * 6] = (float) (side * (0.8 + u * cos - d * sin));
+                    v[c * 6 + 1] = (float) (high - drop + u * sin + d * cos);
+                    v[c * 6 + 2] = (float) (back - 0.5 - c % 3 * 0.1);
+                    v[c * 6 + 5] = -1;
+                }
+                int shade = f == 0 ? 0xFF9A9AB4 : 0xFF6E6E88;
+                out.add(new Quad(v, new int[]{shade, shade, dim(shade, 0.8), dim(shade, 0.8)}));
+            }
+        }
+    }
+
+    /** The highest point of a character. */
+    private static float top(Shape s) {
+        float high = 0;
+        for (Quad q : s.body()) {
+            for (int i = 1; i < 24; i += 6) high = Math.max(high, q.v()[i]);
+        }
+        return high;
     }
 
     // ---------- building the shapes ----------
@@ -270,7 +362,27 @@ public final class Skins {
             {0.2, 0.2, 0.4, 0.15, 0, 0, 0}, {0.1, 0.2, 0.45, 0.35, 0, 0xb89c50, 0.16}, {0.65, 0.05, 0.25, 0, 0, 0, 0},
             {0.2, 0.08, 0.25, 0.12, 0, 0, 0}, {0.75, 0.12, 0.3, 0.2, 0, 0, 0}, {0.4, 0.08, 0.5, 0, 0, 0, 0},
             {0.02, 0.1, 2.2, 0.06, 0, 0, 0}, {0.03, 0.22, 1.5, 0.1, 0, 0, 0}, {0.55, 0.16, 0.5, 0.05, 16, 0, 0},
-            {0.04, 0.34, 0.5, 0.75, 0, 0x4a3a30, 0.14}, {0.85, 0.05, 0.3, 0, 0, 0, 0}};
+            {0.04, 0.34, 0.5, 0.75, 0, 0x4a3a30, 0.14}, {0.85, 0.05, 0.3, 0, 0, 0, 0},
+            {0.35, 0.06, 0.4, 0, 0, 0, 0},
+            {0.8, 0.05, 0.3, 0, 0, 0, 0},
+            {0.08, 0.12, 1.1, 0.08, 0, 0, 0},
+            {0.8, 0.05, 0.3, 0, 0, 0, 0},
+            {0.35, 0.06, 0.4, 0, 0, 0, 0},
+            {0.35, 0.06, 0.4, 0, 0, 0, 0},
+            {0.35, 0.06, 0.4, 0, 0, 0, 0},
+            {0.04, 0.2, 1.8, 0.3, 0, 0, 0},
+            {0.04, 0.2, 1.8, 0.3, 0, 0, 0},
+            {0.04, 0.2, 1.8, 0.3, 0, 0, 0},
+            {0.8, 0.05, 0.3, 0, 0, 0, 0},
+            {0.35, 0.06, 0.4, 0, 0, 0, 0},
+            {0.08, 0.12, 1.1, 0.08, 0, 0, 0},
+            {0.8, 0.05, 0.3, 0, 0, 0, 0},
+            {0.35, 0.06, 0.4, 0, 0, 0, 0},
+            {0.35, 0.06, 0.4, 0, 0, 0, 0},
+            {0.35, 0.06, 0.4, 0, 0, 0, 0},
+            {0.04, 0.2, 1.8, 0.3, 0, 0, 0},
+            {0.35, 0.06, 0.4, 0, 0, 0, 0},
+            {0.04, 0.2, 1.8, 0.3, 0, 0, 0}};
 
     private static double[] at(double[] p, double radius) {
         return new double[]{p[0], p[1], p[2], radius};
@@ -516,6 +628,19 @@ public final class Skins {
     private static void face(List<Quad> o, String kind, double y, double z, double gap, double s, int lid) {
         double my = y - s - 2.2;
         int dark = color("2a1c18"), white = color("ffffff");
+        if (kind.equals("none")) return; // its face is built from pieces
+        if (kind.equals("cute")) {
+            for (int side = -1; side <= 1; side += 2) {
+                double x = side * gap;
+                ellipsoid(o, color("140c10"), x, y, z + 0.2, s * 0.72, s * 0.9, s * 0.45, 9, 16);
+                ellipsoid(o, white, x - s * 0.22, y + s * 0.35, z + s * 0.5 + 0.2, s * 0.26, s * 0.28, 0.15, 5, 10);
+                ellipsoid(o, white, x + s * 0.2, y - s * 0.35, z + s * 0.48 + 0.2, s * 0.12, s * 0.12, 0.1, 4, 8);
+                ellipsoid(o, color("ff8ca0"), x + side * s * 0.9, y - s * 1.1, z - 0.1, s * 0.5, s * 0.28, 0.4, 5, 10);
+            }
+            lips(o, color("5a1c28"), 0.28, new double[][]{{-1.2, y - s * 0.95, z + 0.4}, {-0.4, y - s * 1.3, z + 0.65},
+                    {0.4, y - s * 1.3, z + 0.65}, {1.2, y - s * 0.95, z + 0.4}});
+            return;
+        }
         for (int side = -1; side <= 1; side += 2) {
             double x = side * gap;
             if (kind.equals("shades")) {
@@ -801,5 +926,25 @@ public final class Skins {
             "H 4668c0 fad63c 5.8 18 9 happy 21.4 6 2.4 1.9;T 5a82e6 0 30 0 6 0 17 0 6 1 13 1 6 4 11 2 5.4 8 11 2.6 4.6;T f4f0e8 0 27.6 0 6.2 0 26 0 6.2;T f4f0e8 0 30.6 0 6.25 0 29.4 0 6.25;E fa5a5a 10 11 2.8 3.6 4.2 4",
             "H 5a6c78 46505a 7.8 18 9 angry 19 7.9 2.9 2.1;L 8296a0 0 0 1 8 0 8.2 6.6 25 8.4 25.2 0;L a0b2bc 0 0 1 25 0 25.2 9.4 27 9.2 28.4 4 29 0;B a0b2bc 0 29.8 0 2.6 0.9 1.2;T fad63c 5 26 3 0.8 8 30 3 1.6 10.6 31 3 0.2;T 5a6c78 5.58 10 -4.06 0.55 6.71 23 -4.88 0.55;T 5a6c78 -5.58 10 -4.06 0.55 -6.71 23 -4.88 0.55;T 5a6c78 0.01 10 -6.9 0.55 0.01 23 -8.3 0.55;T 5a6c78 6.65 10 1.85 0.55 8 23 2.22 0.55;T 5a6c78 -6.65 10 1.85 0.55 -8 23 2.22 0.55",
             "H 983c2c f0be28 11 18 9 shades 19 5.3 3 2.2;B be4c38 0 18 0 11 8 5;B e8c8aa 0 13 0 11.1 0.35 5.1;B e8c8aa 0 23 0 11.1 0.35 5.1;B e8c8aa -5.5 25.4 0 0.35 2.5 5.1;B e8c8aa 5.5 25.4 0 0.35 2.5 5.1;B e8c8aa -7 10.6 0 0.35 2.5 5.1;B e8c8aa 7 10.6 0 0.35 2.5 5.1",
-            "H dcd060 d83838 6.4 19 9 happy 23 8.7 2.8 2.1;L fff078 0 0 1 12 0 12.4 4 17 6 22 9 27 7.8 30.4 4.4 31.4 0;L a0aab8 0 0 1 7.6 0 8 3.4 9 4.2 13 4.2 13.4 0;L 5f697a 0 0 1 9.4 0 9.5 4.4 10.2 4.4 10.3 0;L 5f697a 0 0 1 11.4 0 11.5 4.4 12.2 4.4 12.3 0"};
+            "H dcd060 d83838 6.4 19 9 happy 23 8.7 2.8 2.1;L fff078 0 0 1 12 0 12.4 4 17 6 22 9 27 7.8 30.4 4.4 31.4 0;L a0aab8 0 0 1 7.6 0 8 3.4 9 4.2 13 4.2 13.4 0;L 5f697a 0 0 1 9.4 0 9.5 4.4 10.2 4.4 10.3 0;L 5f697a 0 0 1 11.4 0 11.5 4.4 12.2 4.4 12.3 0",
+            "H 7cc840 3c6ee6 8.6 16 9 cute 19 8.6 3.4 2.5;E 86d24a 0 18 0 9.4 9.4 9.2;T 4f9a2c 0 27 0 1 1.5 30 0 0.7 4 30.5 0 0.4;E 6cc03a 5 30.2 0 2.6 1 1.6",
+            "H 8a94a8 e04040 8 17 9 none 23 6.4 2.6 1.7;B b8c2d4 0 15 0 7 6 4.5;B d4dcea 0 26 0 7.5 5 6;B 5a6478 0 21 0 3 1.5 3;T 8a94a8 0 31 0 0.6 0 35 0 0.5;E ff3030 0 36 0 1.5 1.5 1.5;E ffd23f -3 15 4.6 1.2 1.2 1.2;E 40e060 0 15 4.6 1.2 1.2 1.2;E 40b0ff 3 15 4.6 1.2 1.2 1.2;E 5a6478 -8 26 0 1.4 2.4 2.4;E 5a6478 8 26 0 1.4 2.4 2.4;E 182030 0 26 4.8 6 3.2 1.4;E 40e0ff -2.8 26.6 6.1 1.5 1.5 0.5;E 40e0ff 2.8 26.6 6.1 1.5 1.5 0.5;E ff5050 0 23.9 6.1 3 0.5 0.5",
+            "H 262630 16161c 6 17 9 cute 24 6.6 2.4 1.6;L 262630 0 0 0.85 9 3 11 6 18 6.5 20 4;E 262630 0 25 0 7.4 7 7;E f0c8a0 0 24.4 3.2 5.6 2.4 4.2;B d02838 0 28.4 0 7.3 0.9 6.9;T d02838 -3 28.4 -6.5 1 -8 27 -9 0.9 -12 28 -10 0.4;B d02838 0 13 0 6.3 0.9 5.6;T c0c8d8 -7 9 -6 0.6 7 25 -6 0.6",
+            "H e8ecf4 6a7488 8 17 9 cute 24.5 8 2.8 1.9;L e8ecf4 0 0 0.8 9 4 11 7 18 7.4 20 5;E e8ecf4 0 25.5 -1 8.6 8.4 7.8;E f0c8a0 0 24.8 1.5 6.6 6.4 6.4;T ff8a20 -7 19 3 0.8 0 18 6 0.8 7 19 3 0.8;B 8a94a8 0 16 -6 5 5 2;E ff3030 -2.5 15 6 1 1 1;E 40b0ff 2.5 15 6 1 1 1;B ff8a20 0 11.5 0 7 0.8 5.8",
+            "H 1c2030 f59a20 8 17 9 cute 23.5 7.2 2.6 1.9;L 1c2030 0 0 0.85 8 3 10 8 16 9 22 7.6 28 6 31 2;E f4f6fa 0 16 3.4 6.6 7.6 5;E f59a20 0 20.6 8 2.4 1.1 2.6",
+            "H 56b83c 2e7d22 8.6 16 9 none 19 8.6 3.6 2;E 62c844 0 17 0 9.6 8.4 8;E 62c844 -4.5 25 1 3.8 3.8 3.8;E 62c844 4.5 25 1 3.8 3.8 3.8;E ffffff -4.5 25.4 3.6 2.4 2.4 2.4;E ffffff 4.5 25.4 3.6 2.4 2.4 2.4;E 101010 -4.5 25.4 5.6 1.2 1.2 1.2;E 101010 4.5 25.4 5.6 1.2 1.2 1.2;E d6f0a8 0 13.5 4.6 6 5 4;E 2a1010 0 18.4 7.6 4.6 0.7 0.8;E ff8ca0 -6 19.6 6.2 1.4 0.9 0.8;E ff8ca0 6 19.6 6.2 1.4 0.9 0.8",
+            "H ffd630 f57a20 8 16 9 cute 25 6 2.4 1.7;E ffd630 0 15 0 8.4 7 7.6;E ffd630 0 25 1 6.4 6.4 6.4;E f59a20 0 22.8 7.6 3 1.1 2.8;T ffd630 0 16 -7 2.4 0 19 -10 0.6;T e8b820 0 31 1 0.6 1.5 34 0 0.3",
+            "H 9a6030 6a3c1c 8.6 17 9 cute 25 6.8 2.6 1.8;E 9a6030 0 15 0 8.6 8 7;E 9a6030 0 26 0 7.6 7 6.6;E 9a6030 -6 32 0 2.6 2.6 2.6;E 9a6030 6 32 0 2.6 2.6 2.6;E d8a878 -6 32 1.6 1.5 1.5 1.5;E d8a878 6 32 1.6 1.5 1.5 1.5;E d8a878 0 23 5.6 3.2 2.4 2;E 201008 0 24 7.6 1.1 0.8 0.8;E d8a878 0 14 4.4 5 5.4 3.4",
+            "H f0a040 ffffff 8 17 9 cute 25 6.6 2.8 2;E f0a040 0 15 0 7.4 7.4 6;E f0a040 0 26 0 8 6.8 6.6;X f0a040 -1.5 1.5 -7.5 29 -6 36 -2 32;X f0a040 -1.5 1.5 7.5 29 6 36 2 32;E e86a90 0 23.6 6.8 0.9 0.7 0.6;T ffffff -2 23 6.2 0.15 -9 24 5 0.1;T ffffff 2 23 6.2 0.15 9 24 5 0.1;E fff0dc 0 14 3.6 4.4 5 3;T f0a040 0 11 -5 1.4 5 12 -9 1.3 8 20 -8 1.1 6 24 -7 0.9",
+            "H 202024 101014 9 17 9 cute 25 7 3 1.8;E f4f4f0 0 15 0 8.8 8 7.2;E f4f4f0 0 26 0 8 7.2 6.8;E 202024 -6.4 32 0 2.8 2.8 2.8;E 202024 6.4 32 0 2.8 2.8 2.8;E 202024 -3 25.2 5.2 2.6 3 1.6;E 202024 3 25.2 5.2 2.6 3 1.6;E 202024 0 22.6 6.8 1.1 0.8 0.7;E 202024 0 18 0 9 2 7.4",
+            "H 8ce878 7040d0 5 15 9 cute 24 7.6 3.4 2.8;L 7040d0 0 0 0.8 9 3 11 5 17 4.6 18 2;E 8ce878 0 25 0 9 8 7.4;T 8ce878 -3 31 0 0.6 -7 37 0 0.4;T 8ce878 3 31 0 0.6 7 37 0 0.4;E ff60d0 -7 37.4 0 1.4 1.4 1.4;E ff60d0 7 37.4 0 1.4 1.4 1.4",
+            "H e8e4d4 6a6460 7 17 9 none 26 6 2.6 1.8;E ece8d8 0 26 0 7 6.6 6;B ece8d8 0 20.6 1 4 1.6 3.6;T ece8d8 0 19 0 1.2 0 10 0 1.2;T ece8d8 -5 17 1 0.8 0 17.6 3 0.8 5 17 1 0.8;T ece8d8 -5 14.5 1 0.8 0 15 3 0.8 5 14.5 1 0.8;T ece8d8 -4 12 1 0.8 0 12.5 2.6 0.8 4 12 1 0.8;B ece8d8 0 10 0 4.4 1.4 2.4;T ece8d8 -7 18 0 0.9 7 18 0 0.9;E 201820 -2.6 26.8 5.2 2 2.3 1;E 201820 2.6 26.8 5.2 2 2.3 1;E 201820 0 23.8 5.8 0.9 1 0.6;E 201820 0 20.8 4.4 3 0.45 0.5",
+            "H 5a38b0 40207a 6.4 17 9 cute 23 5.6 2.4 1.6;L 5a38b0 0 0 0.85 7 8 9 7.6 19 4.4 20 2;E f0c8a0 0 23.6 0 5.6 5 5.2;T f4f4f4 0 19.5 4.6 3 0 15 6 2 0 10 6 0.4;L 5a38b0 0 0 1 26.6 10 27.6 9.6 28 5.6 34 3 40 0.4;E ffd23f 0 31 4.4 1.2 1.2 1.2;E ffd23f -2 35 2.2 0.7 0.7 0.7;E ffd23f 6 13 5.4 0.9 0.9 0.9;E ffd23f -5 15 4.6 0.7 0.7 0.7;T 8a5a2a 9 6 3 0.6 9 28 3 0.5;E 60e0ff 9 30 3 1.8 1.8 1.8",
+            "H a8b0c0 6a7080 8 17 9 none 24 6.4 2.4 1.5;L b8c0d0 0 0 0.8 9 4 11 6.6 17 7.6 20 5;L c8d0e0 0 0 1 20 5.6 22 6.4 28 6.4 31 4 32 0.5;B 202430 0 24 5.6 4.6 2.2 0.8;T d02838 0 32 0 1.4 0 36 -2 2 0 34 -8 0.8;B d02838 0 15 5.6 1.2 3.6 0.5;B d02838 0 16 5.7 3.4 1 0.5;E ffd23f 0 11.4 5.4 1.4 1.4 1.4;E ffe040 -2 24.2 6.4 1 0.7 0.4;E ffe040 2 24.2 6.4 1 0.7 0.4",
+            "H 6a8cb0 3a5878 7.6 16 9 crazy 24 6.4 3 1.8;L 6a8cb0 0 0 0.8 8 2.4 11 6.6 18 8.6 25 7.4 31 4 35 0.6;E eef2f6 0 15 2.6 6 7.6 4.6;X 567898 -1 1 -1 30 1.5 40 5 30;T 6a8cb0 0 12 -5 2.4 0 8 -10 1 0 12 -13 0.5;T 6a8cb0 0 8 -10 1 0 3 -13 0.4",
+            "H 6a4424 202028 7 17 9 cute 27 5 2 1.4;E f6faff 0 13 0 8 7 7.4;E f6faff 0 20.5 0 6.2 5 5.8;E f6faff 0 27 0 5 4.8 4.8;T f57a20 0 26 4.6 1 0 25.6 9 0.2;L 202028 0 0 1 31 5.4 31.8 5.2 32 3.6 37 3.6 37.4 0.4;T d02838 -5 23.4 2 1.2 0 23 5.4 1.2 5 23.4 2 1.2 3 23.4 -4 1.2 -3 23.4 -4 1.2 -5 23.4 2 1.2;T d02838 3 23 5 1 4 17 7 0.9;E 202028 0 19 6 0.8 0.8 0.8;E 202028 0 16 6 0.8 0.8 0.8;E 202028 0 13 7.2 0.8 0.8 0.8",
+            "H 4aa858 e8a020 7.6 16 9 cute 25 8 2.6 1.7;E 52b860 0 15 0 7.6 7.6 7;E 52b860 0 25 1.4 6.4 6 6.6;E 52b860 0 23 6 4.6 3.4 3;T 52b860 0 13 -5 3.4 0 9 -11 2 0 9 -16 0.4;E d8e890 0 14 3.8 5 6 3.6;X ffa030 -0.7 0.7 -1 30 1 35 3 30;E ffa030 0 26 -5.6 1 2.4 1.6;E ffa030 0 20 -7 1 2.4 1.6;E ffa030 0 15 -8 1 2.2 1.6",
+            "H f2eef2 f080a8 7.4 16 9 cute 23 6.4 2.6 1.9;E f2eef2 0 14 0 7 6.6 6;E f2eef2 0 23.5 0 7 6.4 6;T f2eef2 -3 28 0 2.2 -4.4 34 0 2.4 -5 40 0 1;T f2eef2 3 28 0 2.2 4.4 34 0 2.4 5 40 0 1;T f8b0c8 -3.2 29 1.6 0.9 -4.6 37 1.9 0.8;T f8b0c8 3.2 29 1.6 0.9 4.6 37 1.9 0.8;E f080a8 0 21.6 6.2 0.9 0.7 0.6;E ffffff 0 11 -6.4 2.8 2.8 2.8",
+            "H ffa8c0 e86a90 8.4 16 9 cute 23 7 3.6 1.9;L ffa8c0 0 0 0.8 8 2.4 10 6 16 6 19 4;E ffa8c0 0 23 0 9 6.6 6.6;T f0608c -7 20.4 0 1.2 -12 18.6 0 0.6;T f0608c -7 23.0 0 1.2 -12 23.0 0 0.6;T f0608c -7 25.6 0 1.2 -12 27.4 0 0.6;T f0608c 7 20.4 0 1.2 12 18.6 0 0.6;T f0608c 7 23.0 0 1.2 12 23.0 0 0.6;T f0608c 7 25.6 0 1.2 12 27.4 0 0.6;E ffd0dc 0 13 3.4 4 4.6 2.6;T ffa8c0 0 11 -4 2 0 8 -10 0.6",
+            "H 282420 282420 8 16 9 cute 23 7.4 3 2;E ffcc20 0 18 0 8.2 9.6 7.4;L 282420 0 0 0.9 12 7.2 14 8.4;L 282420 0 0 0.9 16 8.5 18 8.6;T 282420 -2.5 27 0 0.5 -5 33 1 0.4;T 282420 2.5 27 0 0.5 5 33 1 0.4;E 282420 -5 33.4 1 1.3 1.3 1.3;E 282420 5 33.4 1 1.3 1.3 1.3;E d8f0ff -9 23 -6 6 4 0.6;E d8f0ff 9 23 -6 6 4 0.6;T 282420 0 11 -5 1.4 0 8 -9 0.2"};
 }

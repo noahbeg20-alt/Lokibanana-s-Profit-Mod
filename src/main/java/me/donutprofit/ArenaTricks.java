@@ -109,6 +109,7 @@ final class ArenaTricks {
         s.sky(x, y, w, h, 0xFF14030A, 0xFF7A1D08, 0);
         s.skyline(x, y, w, 82, 0xFF2A0D12, 46, false);
         s.skyline(x + 7, y, w - 7, 96, 0xFF1A070C, 34, false);
+        Scenery.around(s, 7, now);
         camera(Math.sin(p * 3.5) * 0.45 + shake * Math.sin(now / 25.0) * 0.015, 0.55, 0.95,
                 0, 40 + shake * Math.sin(now / 30.0) * 2, 0, homeX(winner), 70, homeZ(winner));
 
@@ -216,6 +217,7 @@ final class ArenaTricks {
         boolean held = p >= 0.86;
 
         s.sky(x, y, w, h, 0xFF1A0833, 0xFF431465, 0);
+        Scenery.around(s, 8, now);
         for (int i = 0; i < 9; i++) { // neon stripes on the arcade wall
             int sx = x + i * w / 9;
             rect(sx + 5, y + 1, sx + 9, y + h, i % 2 == 0 ? 0x35FF4FD8 : 0x353CF0FF);
@@ -284,6 +286,7 @@ final class ArenaTricks {
         double out = ease((p - 0.76) / 0.18);
         double chute = ease((p - 0.68) / 0.1);
         s.sky(x, y, w, h, 0xFF08102E, 0xFF1D2A66, 30);
+        Scenery.around(s, 9, now);
         for (int i = 0; i < 5; i++) { // curtains either side
             int wide = 13 + (int) (Math.sin(now / 900.0 + i) * 2);
             int shade = i % 2 == 0 ? 0xFF9A1430 : 0xFF6E0C22;
@@ -693,6 +696,7 @@ final class ArenaTricks {
         camera(Math.sin(p * 4.5) * 0.28, 0.46, 0.68, bx * 0.15 + shake, 36, 0, champ[0], 0, champ[1]);
 
         bossStage(which);
+        Scenery.around(s, game, now);
         if (middle) {
             for (int k = 0; k < 90; k++) { // the circle they walk
                 double turn = k * TAU / 90, cx = Math.sin(turn) * 150, cz = Math.cos(turn) * 82;
@@ -834,7 +838,7 @@ final class ArenaTricks {
 
     /** You, in your own skin, big, with a crown and a great sword. */
     private static void lokiBoss(Scene3D.Pose body, double walk, double raise) {
-        s.player(Minecraft.getInstance().getUser().getName(), body, walk, raise);
+        s.playerSteady(Minecraft.getInstance().getUser().getName(), body, walk, raise);
         s.block(body, -4.7, 32.4, -4.7, 4.7, 34.2, 4.7, 0xFFFFC820);
         for (int k = -1; k <= 1; k++) s.block(body, k * 3.4 - 1, 34.2, 3, k * 3.4 + 1, 37 + (k == 0 ? 1.5 : 0), 4.6, 0xFFFFE060);
         Scene3D.Pose arm = body.move(-6, 22, 0).turnX(-raise);

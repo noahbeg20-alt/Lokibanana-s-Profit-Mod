@@ -144,12 +144,13 @@ final class StylePages {
         m.button(g, x, y, grid, "Back To Skies", false, () -> weatherSide = false);
         for (int i = 0; i < Nature.WEATHERS.length; i++) {
             int choice = i;
-            m.button(g, x + (i % 2) * (col + 4), y + 20 + (i / 2) * 18, col, Nature.WEATHERS[i],
-                    Settings.weather == i, () -> {
+            Art.tile(m, g, Art.WEATHERS[i], Nature.WEATHERS[i], x + (i % 2) * (col + 4), y + 18 + (i / 2) * 16,
+                    col, 15, Settings.weather == i, () -> {
                         Settings.weather = Settings.weather == choice ? -1 : choice;
                         Settings.save();
                     });
         }
+        g.drawString(font(), "Works indoors, Nether and End", x, y + 147, Ui.DIM);
         active(m, g, x + grid + 4, y, side, 140);
     }
 

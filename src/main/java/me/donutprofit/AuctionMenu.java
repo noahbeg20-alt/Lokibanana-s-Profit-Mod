@@ -65,12 +65,13 @@ final class AuctionMenu {
 
     /** Everything under the page names. */
     static void draw(MenuScreen m, GuiGraphics g, Font font, int x, int y, int w, int bottom, int mouseX, int mouseY) {
+        AuctionHost.load();
         switch (page) {
             case 0 -> start(m, g, font, x, y, w, bottom, mouseX, mouseY);
             case 1 -> boxPage(m, g, font, x, y, w);
             case 2 -> itemPage(m, g, font, x, y, w);
-            case 3 -> effects(m, g, x, y, w);
-            default -> sounds(m, g, x, y, w);
+            case 3 -> effects(m, g, font, x, y, w);
+            default -> sounds(m, g, font, x, y, w);
         }
     }
 
@@ -312,48 +313,128 @@ final class AuctionMenu {
                 () -> Minecraft.getInstance().setScreen(new HudScreen(m)));
     }
 
-    private static void boxPage(MenuScreen m, GuiGraphics g, Font font, int x, int y, int w) {
-        toggle(m, g, x, y, w, "Box", AuctionHost.box, () -> AuctionHost.box = !AuctionHost.box);
-        int each = (w - 12) / 4;
-        for (int i = 0; i < AuctionHost.BOXES.length; i++) {
-            int style = i;
-            m.button(g, x + i * (each + 4), y + 18, each, AuctionHost.BOXES[i], AuctionHost.boxStyle == i, () -> {
-                AuctionHost.boxStyle = style;
+    /** A row of buttons, one of them lit. */
+    private static void row(MenuScreen m, GuiGraphics g, int x, int y, int w, String[] names, int now,
+                            java.util.function.IntConsumer set) {
+        int each = (w - 3 * (names.length - 1)) / names.length;
+        for (int i = 0; i < names.length; i++) {
+            int choice = i;
+            m.button(g, x + i * (each + 3), y, each, names[i], now == i, () -> {
+                set.accept(choice);
                 AuctionHost.save();
             });
         }
-        stepper(m, g, x, y + 36, w, "Size", AuctionHost.boxSize, 50, 250, v -> AuctionHost.boxSize = v);
-        edit(m, g, x, y + 54, w);
-        g.drawString(font, "It shows while an auction is live, then the winner.", x, y + 76, Ui.DIM);
+    }
+
+    /** A row of colour squares; the first one, marked A, leaves the colour to the style. */
+    private static void swatches(MenuScreen m, GuiGraphics g, Font font, int x, int y, int w, String label, int now,
+                                 java.util.function.IntConsumer set) {
+        g.drawString(font, label, x, y + 3, Ui.DIM);
+        int from = x + 62, count = AuctionHost.COLORS.length, each = (w - 62 - 2 * (count - 1)) / count;
+        for (int i = 0; i < count; i++) {
+            int choice = i, sx = from + i * (each + 2);
+            if (now == i) Ui.round(g, sx - 1, y - 1, each + 2, 16, Ui.TEXT);
+            Ui.round(g, sx, y, each, 14, i == 0 ? 0xFF3A3A44 : AuctionHost.COLORS[i]);
+            if (i == 0) g.drawString(font, "A", sx + each / 2 - 2, y + 3, Ui.TEXT);
+            m.hit(sx, y, each, 14, () -> {
+                set.accept(choice);
+                AuctionHost.save();
+            });
+        }
+    }
+
+    private static void percent(MenuScreen m, GuiGraphics g, int x, int y, int w, String label, int value, int min,
+                                int max, java.util.function.IntConsumer set) {
+        stepper(m, g, x, y, w, label, value, min, max, set);
+    }
+
+    private static void boxPage(MenuScreen m, GuiGraphics g, Font font, int x, int y, int w) {
+        int half = (w - 4) / 2;
+        toggle(m, g, x, y, half, "Box", AuctionHost.box, () -> AuctionHost.box = !AuctionHost.box);
+        toggle(m, g, x + half + 4, y, half, "Next bid line", AuctionHost.showNext,
+                () -> AuctionHost.showNext = !AuctionHost.showNext);
+        String[] names = AuctionHost.BOXES;
+        row(m, g, x, y + 17, w, java.util.Arrays.copyOfRange(names, 0, 5), AuctionHost.boxStyle,
+                v -> AuctionHost.boxStyle = v);
+        row(m, g, x, y + 33, w, java.util.Arrays.copyOfRange(names, 5, 10), AuctionHost.boxStyle - 5,
+                v -> AuctionHost.boxStyle = v + 5);
+        swatches(m, g, font, x, y + 50, w, "Colour", AuctionHost.accent, v -> AuctionHost.accent = v);
+        percent(m, g, x, y + 67, half, "Size", AuctionHost.boxSize, 50, 250, v -> AuctionHost.boxSize = v);
+        percent(m, g, x + half + 4, y + 67, half, "Solid", AuctionHost.boxSolid, 20, 100, v -> AuctionHost.boxSolid = v);
+        String title = AuctionHost.boxTitle.isBlank() ? "Own title: none" : "Title: " + AuctionHost.boxTitle;
+        m.button(g, x, y + 83, half, font.plainSubstrByWidth(title, half - 6), false,
+                () -> m.ask("Box title", "e.g. LOKI'S AUCTION", AuctionHost.boxTitle, t -> {
+                    AuctionHost.boxTitle = t.trim();
+                    AuctionHost.save();
+                    return true;
+                }));
+        edit(m, g, x + half + 4, y + 83, half);
+        int[] shape = AuctionHost.boxShape();
+        float fit = Math.min(1F, Math.min(88F / shape[1], w / (float) shape[0])); // tall ones are shown smaller
+        AuctionHost.drawBox(g, AuctionHost.sampleStack(), System.currentTimeMillis(), false, true,
+                x + (int) ((w - shape[0] * fit) / 2), y + 101, fit);
     }
 
     private static void itemPage(MenuScreen m, GuiGraphics g, Font font, int x, int y, int w) {
-        toggle(m, g, x, y, w, "3D item", AuctionHost.bigItem, () -> AuctionHost.bigItem = !AuctionHost.bigItem);
-        toggle(m, g, x, y + 18, w, "Spin", AuctionHost.spin, () -> AuctionHost.spin = !AuctionHost.spin);
-        stepper(m, g, x, y + 36, w, "Size", AuctionHost.itemSize, 50, 300, v -> AuctionHost.itemSize = v);
-        edit(m, g, x, y + 54, w);
-        g.drawString(font, "The item floats big on your screen while it's being sold.", x, y + 76, Ui.DIM);
+        int half = (w - 4) / 2;
+        toggle(m, g, x, y, half, "3D item", AuctionHost.bigItem, () -> AuctionHost.bigItem = !AuctionHost.bigItem);
+        toggle(m, g, x + half + 4, y, half, "Name under it", AuctionHost.nameTag,
+                () -> AuctionHost.nameTag = !AuctionHost.nameTag);
+        row(m, g, x, y + 17, w, AuctionHost.MOTIONS, AuctionHost.motion, v -> AuctionHost.motion = v);
+        row(m, g, x, y + 33, w, AuctionHost.SPEEDS, AuctionHost.speed, v -> AuctionHost.speed = v);
+        row(m, g, x, y + 49, w, AuctionHost.AURAS, AuctionHost.aura, v -> AuctionHost.aura = v);
+        swatches(m, g, font, x, y + 66, w, "Aura colour", AuctionHost.auraColor, v -> AuctionHost.auraColor = v);
+        percent(m, g, x, y + 83, half, "Size", AuctionHost.itemSize, 50, 300, v -> AuctionHost.itemSize = v);
+        edit(m, g, x + half + 4, y + 83, half);
+        AuctionHost.drawItem(g, AuctionHost.sampleStack(), System.currentTimeMillis(), x + w / 2F, y + 137, 46,
+                AuctionHost.sampleStack().getHoverName().getString());
     }
 
-    private static void effects(MenuScreen m, GuiGraphics g, int x, int y, int w) {
-        toggle(m, g, x, y, w, "Confetti when sold", AuctionHost.confetti,
+    private static void effects(MenuScreen m, GuiGraphics g, Font font, int x, int y, int w) {
+        int half = (w - 4) / 2;
+        toggle(m, g, x, y, w, "Celebrate when sold", AuctionHost.confetti,
                 () -> AuctionHost.confetti = !AuctionHost.confetti);
-        toggle(m, g, x, y + 18, w, "Flash on a new bid", AuctionHost.flash, () -> AuctionHost.flash = !AuctionHost.flash);
-        toggle(m, g, x, y + 36, w, "Red pulse in the last 10 seconds", AuctionHost.pulse,
+        row(m, g, x, y + 17, w, AuctionHost.CONFETTI, AuctionHost.confettiStyle, v -> AuctionHost.confettiStyle = v);
+        row(m, g, x, y + 33, w, AuctionHost.AMOUNTS, AuctionHost.confettiAmount, v -> AuctionHost.confettiAmount = v);
+        toggle(m, g, x, y + 52, half, "Big SOLD stamp", AuctionHost.soldStamp,
+                () -> AuctionHost.soldStamp = !AuctionHost.soldStamp);
+        toggle(m, g, x + half + 4, y + 52, half, "Box flash on bid", AuctionHost.flash,
+                () -> AuctionHost.flash = !AuctionHost.flash);
+        toggle(m, g, x, y + 68, half, "Screen glow on bid", AuctionHost.edgeGlow,
+                () -> AuctionHost.edgeGlow = !AuctionHost.edgeGlow);
+        toggle(m, g, x + half + 4, y + 68, half, "Red last 10s", AuctionHost.pulse,
                 () -> AuctionHost.pulse = !AuctionHost.pulse);
+        swatches(m, g, font, x, y + 86, w, "Flash colour", AuctionHost.flashColor, v -> AuctionHost.flashColor = v);
+        m.button(g, x, y + 106, w, "SHOW ME THE EFFECTS", true, () -> AuctionHost.demoAt = System.currentTimeMillis());
+        g.nextStratum();
+        AuctionHost.demo(g);
     }
 
-    private static void sounds(MenuScreen m, GuiGraphics g, int x, int y, int w) {
-        toggle(m, g, x, y, w, "Challenge sound when it ends", AuctionHost.endSound,
-                () -> AuctionHost.endSound = !AuctionHost.endSound);
-        toggle(m, g, x, y + 18, w, "Start bell", AuctionHost.startSound,
-                () -> AuctionHost.startSound = !AuctionHost.startSound);
-        toggle(m, g, x, y + 36, w, "Ding on a new bid", AuctionHost.bidSound,
-                () -> AuctionHost.bidSound = !AuctionHost.bidSound);
-        toggle(m, g, x, y + 54, w, "Last 5 seconds tick", AuctionHost.tickSound,
-                () -> AuctionHost.tickSound = !AuctionHost.tickSound);
-        m.button(g, x, y + 76, w, "Hear the end sound", false,
-                () -> AuctionHost.sound("ui.toast.challenge_complete", 1F));
+    private static void sounds(MenuScreen m, GuiGraphics g, Font font, int x, int y, int w) {
+        boolean[] on = {AuctionHost.startSound, AuctionHost.bidSound, AuctionHost.tickSound, AuctionHost.endSound};
+        for (int i = 0; i < 4; i++) {
+            int which = i, ry = y + i * 40;
+            g.drawString(font, AuctionHost.SOUND_NAMES[i], x, ry + 2, Ui.TEXT);
+            m.button(g, x + w - 44, ry - 2, 44, on[i] ? "On" : "Off", on[i], () -> {
+                if (which == 0) AuctionHost.startSound = !AuctionHost.startSound;
+                if (which == 1) AuctionHost.bidSound = !AuctionHost.bidSound;
+                if (which == 2) AuctionHost.tickSound = !AuctionHost.tickSound;
+                if (which == 3) AuctionHost.endSound = !AuctionHost.endSound;
+                AuctionHost.save();
+            });
+            int pick = AuctionHost.picks[i];
+            m.button(g, x, ry + 15, 22, "<", false, () -> choose(which, -1));
+            Art.tile(m, g, Art.SOUNDS[pick], Sounds.ALL[pick][0], x + 26, ry + 14, w - 52, 17, false,
+                    () -> AuctionHost.play(which, 1F));
+            m.button(g, x + w - 22, ry + 15, 22, ">", false, () -> choose(which, 1));
+        }
+        g.drawString(font, "< > to change, click the sound to hear it", x, y + 164, Ui.DIM);
+    }
+
+    private static void choose(int which, int by) {
+        AuctionHost.picks[which] = Math.floorMod(AuctionHost.picks[which] + by, Sounds.ALL.length);
+        AuctionHost.save();
+        AuctionHost.play(which, 1F); // hear it as you pick
     }
 
     private static void askMoney(MenuScreen m, String title, double now, java.util.function.DoubleConsumer set) {

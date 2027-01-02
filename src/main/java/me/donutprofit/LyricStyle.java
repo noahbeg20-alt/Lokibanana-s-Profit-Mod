@@ -22,10 +22,15 @@ final class LyricStyle {
             {"Trippy", "donutprofit:trippy"},
             {"Structured", "donutprofit:structured"},
             {"Minecraft", "minecraft:default"}, {"Runes", "minecraft:illageralt"},
-            {"Enchanting", "minecraft:alt"}, {"Unicode", "minecraft:uniform"}};
+            {"Enchanting", "minecraft:alt"}, {"Unicode", "minecraft:uniform"},
+            {"Scratch", "donutprofit:scratch"}, {"Claw", "donutprofit:claw"}, {"Bolt", "donutprofit:bolt"},
+            {"Blade", "donutprofit:blade"},
+            {"Clean", "donutprofit:clean"}, {"Classic", "donutprofit:classic"}, {"Smooth", "donutprofit:smooth"},
+            {"Soft", "donutprofit:soft"}};
 
     static final String[] ANIMS = {"None", "Fade", "Slide Up", "Slide Down", "Slide Left", "Slide Right",
-            "Zoom", "Pop", "Typewriter", "Wave", "Flip", "Drop", "Slam", "Shake", "Glitch"};
+            "Zoom", "Pop", "Typewriter", "Wave", "Flip", "Drop", "Slam", "Shake", "Glitch",
+            "Bounce", "Stretch", "Swing", "Spin"};
 
     static final int RAINBOW = -1, NEON = -2;
 
@@ -60,7 +65,11 @@ final class LyricStyle {
             new Preset("Trip Out", 15, NEON, true, 6, 6, 190, false, false),
             new Preset("Demon", 6, 0xFF2D2D, true, 13, 10, 180, false, false),
             new Preset("Bass Drop", 2, RAINBOW, true, 12, 6, 190, false, false),
-            new Preset("Glitched", 16, 0x55FFFF, true, 14, 14, 170, false, false)};
+            new Preset("Glitched", 16, 0x55FFFF, true, 14, 14, 170, false, false),
+            new Preset("Scratched", 21, 0xFFFFFF, true, 14, 13, 190, false, false),
+            new Preset("Clawed", 22, 0xFF3030, true, 12, 10, 190, false, false),
+            new Preset("Lightning", 23, 0x55FFFF, true, 13, 14, 190, false, false),
+            new Preset("Neon Blade", 24, NEON, true, 13, 4, 190, false, false)};
 
     /** Where and how to draw a line: offsets, scale, see-through-ness and how much of the text shows. */
     record Move(float dx, float dy, float sx, float sy, float alpha, float shown) {}
@@ -101,6 +110,23 @@ final class LyricStyle {
             case 12 -> { // slams down from huge
                 sx = sy = leaving ? 1 + p : 1 + (1 - eased) * 2.6F;
                 alpha = leaving ? there : Math.min(1, p * 4);
+            }
+            case 15 -> { // bounces up and down into place
+                dy = leaving ? -p * 20 : -(float) Math.abs(Math.cos(p * Math.PI * 2.5)) * (1 - p) * 22;
+                alpha = leaving ? there : Math.min(1, p * 3);
+            }
+            case 16 -> { // stretched wide and thin, then snaps back
+                sx = 1 + away * 1.6F;
+                sy = 1 - away * 0.7F;
+            }
+            case 17 -> { // swings in from one side and rocks
+                dx = leaving ? p * 40 : (float) Math.sin(p * Math.PI * 3) * (1 - p) * 30;
+                alpha = leaving ? there : Math.min(1, p * 3);
+            }
+            case 18 -> { // turns over and over on the spot
+                sx = (float) Math.cos(away * Math.PI * 3);
+                if (Math.abs(sx) < 0.08F) sx = 0.08F;
+                sy = 0.6F + 0.4F * there;
             }
             default -> { // fade, shake, glitch and wave which lifts each letter on its own
             }

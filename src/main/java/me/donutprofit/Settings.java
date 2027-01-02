@@ -15,7 +15,7 @@ final class Settings {
     static double popupFrom = 0, soundFrom = 0;
     static int giveawaySeconds = 300, gameLength = 0; // 0: each game has its own
     static int sky = -1, weather = -1; // -1: leave the game as it is
-    static String twitch = "", youtube = "", command = "!join";
+    static String twitch = "", youtube = "", command = "!loki";
     static int giveawayStyle = 0, giveawayCorner = 1, giveawayColor = 0;
     static String prize = "";
     static int afkSeconds = 300;
@@ -94,14 +94,16 @@ final class Settings {
             popupAnim = Math.floorMod(Integer.parseInt(p.getProperty("popupAnim", "0")), 3);
             popupSeconds = Math.clamp(Integer.parseInt(p.getProperty("popupSeconds", "3")), 1, 86400);
             sky = Math.clamp(Integer.parseInt(p.getProperty("sky", "-1")), -1, 27);
-            weather = Math.clamp(Integer.parseInt(p.getProperty("weather", "-1")), -1, 7);
+            weather = Math.clamp(Integer.parseInt(p.getProperty("weather", "-1")), -1, Nature.WEATHERS.length - 1);
             twitch = p.getProperty("twitch", "");
             youtube = p.getProperty("youtube", "");
-            command = p.getProperty("command", "!join");
+            command = p.getProperty("command", "!loki");
+            // the old usual word becomes the new one, once; anything typed in since is left alone
+            if (command.equals("!join") && p.getProperty("lokiWord") == null) command = "!loki";
             giveawaySeconds = Math.clamp(Integer.parseInt(p.getProperty("giveawaySeconds", "300")), 5, 86400);
             gameLength = Math.clamp(Integer.parseInt(p.getProperty("gameLength", "0")), 0, 3600);
-            giveawayStyle = Math.floorMod(Integer.parseInt(p.getProperty("giveawayStyle", "0")), 5);
-            giveawayColor = Math.floorMod(Integer.parseInt(p.getProperty("giveawayColor", "0")), 5);
+            giveawayStyle = Math.floorMod(Integer.parseInt(p.getProperty("giveawayStyle", "0")), Giveaway.STYLES.length);
+            giveawayColor = Math.floorMod(Integer.parseInt(p.getProperty("giveawayColor", "0")), Giveaway.CARD_COLORS.length);
             prize = p.getProperty("prize", "");
             screenSays = Math.floorMod(Integer.parseInt(p.getProperty("screenSays", "0")), 4);
             screenScene = Math.floorMod(Integer.parseInt(p.getProperty("screenScene", "0")), 5);
@@ -200,6 +202,7 @@ final class Settings {
             p.setProperty("giveawaySeconds", String.valueOf(giveawaySeconds));
             p.setProperty("gameLength", String.valueOf(gameLength));
             p.setProperty("giveawayStyle", String.valueOf(giveawayStyle));
+            p.setProperty("lokiWord", "done");
             p.setProperty("giveawayColor", String.valueOf(giveawayColor));
             p.setProperty("prize", prize);
             p.setProperty("screenSays", String.valueOf(screenSays));

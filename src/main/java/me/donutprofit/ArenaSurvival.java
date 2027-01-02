@@ -81,7 +81,13 @@ final class ArenaSurvival {
                 ax[winner], lift, az[winner]);
 
         backdrop();
+        Scenery.world(s, game, now, clamp((p - 0.6) / 0.4));
         Scenery.draw(s, game, close, now);
+        if (attacking && t > HIT) {
+            Arena.scareX = aimX;
+            Arena.scareZ = aimZ;
+            Arena.scare = 1 - (t - HIT) / (1 - HIT);
+        }
         severed();
 
         for (int i = 0; i < n; i++) {
@@ -127,6 +133,14 @@ final class ArenaSurvival {
             }
         }
         if (attacking) attack(aimX, lift, aimZ, size, t, gone, order);
+        if (attacking && t > HIT) { // the ground ripples out from the blow
+            double ring = (t - HIT) / (1 - HIT);
+            for (int k = 0; k < 28; k++) {
+                double turn = k * TAU / 28, far = 10 + ring * 70, big = (1 - ring) * 5 + 0.5;
+                s.box(aimX + Math.cos(turn) * far, lift + big / 2, aimZ + Math.sin(turn) * far * 0.65, big, big, big,
+                        k % 2 == 0 ? 0xFFFFF0D0 : 0xFFD8B080);
+            }
+        }
         if (done == 0) solidExtras(size);
         s.flush(); // everything solid is down; effects go over the top
         if (attacking) {

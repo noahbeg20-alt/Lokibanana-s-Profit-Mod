@@ -20,6 +20,13 @@ final class StreakCard {
         return streak > 5 ? CYCLE[(streak - 6) % CYCLE.length] : streak > 0 ? YELLOW : COLD;
     }
 
+    /** How solid the words are, 0 to 1, while they slide in and out of the card. */
+    static float fade = 1F;
+
+    static int solid(int color) {
+        return Math.round((color >>> 24) * fade) << 24 | color & 0xFFFFFF;
+    }
+
     private static int last = -1;
     private static long wonAt;
 
@@ -53,10 +60,10 @@ final class StreakCard {
         double won = Math.max(0, 1 - (time - wonAt) / 500.0); // 1 the moment of a win, fading out
         if (t == 0) won = 0;
 
-        g.drawString(mc.font, "WIN STREAK", 8, 6, 0xFFFFFFFF);
+        g.drawString(mc.font, "WIN STREAK", 8, 6, solid(0xFFFFFFFF));
         if (t > 0) {
             String name = NAMES[t];
-            g.drawString(mc.font, name, w - 7 - mc.font.width(name), 5, 0xFF000000 | heat[1]);
+            g.drawString(mc.font, name, w - 7 - mc.font.width(name), 5, solid(0xFF000000 | heat[1]));
         }
 
         // the number: huge, outlined, thumping, and it slams in on a new win
@@ -67,20 +74,20 @@ final class StreakCard {
         g.pose().scale(scale, scale);
         for (int dx = -1; dx <= 1; dx++) {
             for (int dy = -1; dy <= 1; dy++) {
-                if (t > 0 && (dx != 0 || dy != 0)) g.drawString(mc.font, number, dx, -4 + dy, 0xFF000000 | heat[0], false);
+                if (t > 0 && (dx != 0 || dy != 0)) g.drawString(mc.font, number, dx, -4 + dy, solid(0xFF000000 | heat[0]), false);
             }
         }
-        g.drawString(mc.font, number, 0, -4, Settings.streak > 0 ? 0xFF000000 | heat[1] : 0xFFFFFFFF, false);
+        g.drawString(mc.font, number, 0, -4, solid(Settings.streak > 0 ? 0xFF000000 | heat[1] : 0xFFFFFFFF), false);
         g.pose().popMatrix();
 
         String money = Ui.signed(profit);
         int right = w - 7;
-        g.drawString(mc.font, money, right - mc.font.width(money), 39, profit < 0 ? Ui.RED : Ui.GREEN);
-        g.drawString(mc.font, "Profit", right - mc.font.width("Profit"), 29, Ui.TEXT);
+        g.drawString(mc.font, money, right - mc.font.width(money), 39, solid(profit < 0 ? Ui.RED : Ui.GREEN));
+        g.drawString(mc.font, "Profit", right - mc.font.width("Profit"), 29, solid(Ui.TEXT));
 
         // how far to the next level
         float full = t == FROM.length - 1 ? 1 : (Settings.streak - FROM[t]) / (float) (FROM[t + 1] - FROM[t]);
-        g.fill(6, 50, w - 6, 52, 0x60FFFFFF);
-        g.fill(6, 50, 6 + Math.round((w - 12) * full), 52, 0xFF000000 | heat[1]);
+        g.fill(6, 50, w - 6, 52, solid(0x60FFFFFF));
+        g.fill(6, 50, 6 + Math.round((w - 12) * full), 52, solid(0xFF000000 | heat[1]));
     }
 }

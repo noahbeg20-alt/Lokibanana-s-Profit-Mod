@@ -77,6 +77,7 @@ final class Scene3D {
     private final double screenX, screenY;
     private double cosY, sinY, cosP, sinP, zoom, lookX, lookY, lookZ;
     private int figures; // players in this picture
+    private int haze; // the colour far things fade into, taken from the sky; 0 for none
     private double lens; // how far back the eye is for true perspective; 0 keeps far things full size
     private final List<Item> items = new ArrayList<>();
     private final List<Item> shadows = new ArrayList<>(); // always under everything that is sorted
@@ -136,22 +137,70 @@ final class Scene3D {
         double len = Math.sqrt(nx * nx + ny * ny + nz * nz);
         double light = len == 0 ? 1 : 0.72 + 0.28 * (-0.35 * nx + 0.85 * ny + 0.4 * nz) / len;
         light = Math.max(0.45, Math.min(1, light));
-        int w = texture == null ? 16 : tw, h = texture == null ? 16 : th;
+        boolean blood = texture == null && isBlood(color); // blood is drawn exactly as it always was
+        int w = texture == null ? blood ? 16 : 64 : tw, h = texture == null ? blood ? 16 : 64 : th;
+        double sun = (light - 0.45) / 0.55; // warm where the sun lands, cool in the shade
         g.pose().pushMatrix();
         g.pose().mul(new Matrix3x2f((float) (ux / w), (float) (uy / w), (float) (vx / h), (float) (vy / h),
                 (float) o[0], (float) o[1]));
-        if (texture == null) {
-            // a soft fade down each side, and a bright top edge, so blocks don't look flat
+        if (blood) {
             g.fillGradient(0, 0, w, h, shade(color, Math.min(1, light * 1.06)), shade(color, light * 0.84));
             if (color >>> 24 == 255 && Math.abs(uy) + Math.abs(ux) > 8 && Math.abs(vx) + Math.abs(vy) > 8) {
                 g.fill(0, 0, w, 1, 0x38FFFFFF);
             }
-        } else {
-            int lit = (int) (light * 255); // darken the picture itself, so see-through pixels stay clear
+        } else if (texture == null) {
+            int base = natural(color, sun);
+            if (haze != 0) { // the air between you and far things
+                double away = Math.max(0, Math.min(0.5, (-(o[2] + r[2] + d[2]) / 3 - 110) / 420));
+                if (away > 0) base = color & 0xFF000000 | mixed(base, haze, away) & 0xFFFFFF;
+            }
+            boolean upright = len > 0 && Math.abs(ny) / len < 0.5; // walls darken towards the ground
+            g.fillGradient(0, 0, w, h, shade(base, 1), shade(base, upright ? 0.72 : 0.9));
+            if (color >>> 24 == 255) {
+                if (Math.abs(uy) + Math.abs(ux) > 8 && Math.abs(vx) + Math.abs(vy) > 8) {
+                    g.fill(0, 0, w, 2, 0x1CFFF4DC);
+                }
+                if (area > 1600) grain(a, (int) Math.min(8, area / 700), color);
+            }
+        } else { // darken the picture itself, so see-through pixels stay clear
+            int red = (int) (255 * Math.min(1, 0.62 + 0.42 * sun)), green = (int) (255 * Math.min(1, 0.62 + 0.38 * sun));
+            int blue = (int) (255 * Math.min(1, 0.70 + 0.28 * sun));
             g.blit(RenderPipelines.GUI_TEXTURED, texture, 0, 0, u, v, w, h, tw, th, 64, 64,
-                    0xFF000000 | lit << 16 | lit << 8 | lit);
+                    0xFF000000 | red << 16 | green << 8 | blue);
         }
         g.pose().popMatrix();
+    }
+
+    private static boolean isBlood(int color) {
+        return (color >> 16 & 255) >= 0x50 && (color >> 8 & 255) <= 0x10 && (color & 255) <= 0x10;
+    }
+
+    /** A colour as it looks outdoors: a little less candy-bright, warm in the sun and blue in the shade. */
+    private static int natural(int color, double sun) {
+        double r = color >> 16 & 255, gr = color >> 8 & 255, b = color & 255;
+        double grey = r * 0.3 + gr * 0.55 + b * 0.15;
+        r = (r * 0.86 + grey * 0.14) * (0.64 + 0.42 * sun);
+        gr = (gr * 0.86 + grey * 0.14) * (0.65 + 0.37 * sun);
+        b = (b * 0.86 + grey * 0.14) * (0.75 + 0.24 * sun);
+        return color & 0xFF000000 | (int) Math.min(255, r) << 16 | (int) Math.min(255, gr) << 8 | (int) Math.min(255, b);
+    }
+
+    /** Flecks that make a big surface look like something real, and moving glints on water. */
+    private void grain(double[] at, int count, int color) {
+        int seed = (int) (at[0] * 31) * 73856093 ^ (int) (at[1] * 31) * 19349663 ^ (int) (at[2] * 31) * 83492791;
+        int red = color >> 16 & 255, green = color >> 8 & 255, blue = color & 255;
+        boolean water = blue > 90 && blue > red * 1.6 && blue > green * 1.05;
+        int drift = water ? (int) (System.currentTimeMillis() / 90 % 64) : 0;
+        for (int i = 0; i < count; i++) {
+            seed = seed * 1103515245 + 12345;
+            int px = Math.floorMod((seed >>> 8) + drift, 56), py = seed >>> 17 & 63;
+            int wide = 2 + (seed >>> 4 & 5);
+            if (water) {
+                g.fill(px, py % 63, px + wide + 3, py % 63 + 1, 0x48D8F0FF);
+            } else {
+                g.fill(px, py % 62, px + wide, py % 62 + 2, (i & 1) == 0 ? 0x22000000 : 0x14FFFFFF);
+            }
+        }
     }
 
     private static int shade(int color, double light) {
@@ -235,6 +284,19 @@ final class Scene3D {
 
     /** lost: which arm has been cut off, -1 or 1, or 0 for neither. */
     void player(String name, Pose p, double walk, double raise, int lost) {
+        player(name, p, walk, raise, lost, true);
+    }
+
+    /** Arms and legs exactly as asked, for someone holding something that has to stay in their hand. */
+    void playerSteady(String name, Pose p, double walk, double raise) {
+        player(name, p, walk, raise, 0, false);
+    }
+
+    /**
+     * Lively people run with a bounce and lean into it, twist at the waist, breathe while they wait, pump
+     * their fists when they cheer and flail all over when they've been sent flying.
+     */
+    private void player(String name, Pose p, double walk, double raise, int lost, boolean lively) {
         PlayerSkin skin = Popups.skinOf(Minecraft.getInstance(), name);
         Identifier t = skin.body().texturePath();
         int arm = skin.model() == PlayerModelType.SLIM ? 3 : 4;
@@ -243,37 +305,59 @@ final class Scene3D {
                 + Math.pow(crown[2] - feet[2], 2)) * zoom; // height on screen
         figures++;
         double clock = System.currentTimeMillis() % 3_600_000 / 900.0 + Math.floorMod(name.hashCode(), 100);
+        double beat = System.currentTimeMillis() % 3_600_000 / 1000.0 + Math.floorMod(name.hashCode(), 64) / 10.0;
+        double[] hips = p.at(0, 0, 0), top = p.at(0, 32, 0);
+        double length = Math.sqrt(Math.pow(top[0] - hips[0], 2) + Math.pow(top[1] - hips[1], 2)
+                + Math.pow(top[2] - hips[2], 2));
+        boolean tumbling = lively && length > 0 && (top[1] - hips[1]) / length < 0.8; // knocked off their feet
+        boolean running = lively && !tumbling && walk != 0;
+        boolean cheering = lively && !tumbling && raise > 2;
+        double stride = tumbling ? Math.sin(beat * 15) * 1.15 : running ? walk * 1.35 : walk;
+        double armRight = tumbling ? 1.9 + Math.sin(beat * 18) * 1.3
+                : cheering ? raise + Math.sin(beat * 11) * 0.4 : raise;
+        double armLeft = tumbling ? 1.9 + Math.cos(beat * 16) * 1.3
+                : cheering ? raise - Math.sin(beat * 11) * 0.4 : raise;
+        double bob = running ? (0.75 - Math.min(0.75, Math.abs(walk))) * 2.6
+                : lively && !tumbling && raise == 0 ? Math.sin(beat * 2.6) * 0.22 : 0;
+        Pose base = p.move(0, bob, 0);
+        Pose upper = !running ? base
+                : base.move(0, 12, 0).turnX(0.2).turnY(walk * 0.22).move(0, -12, 0); // leaning into the run
         items.add(new Item(depth(p, 0, 16, 0), () -> {
             // the extra layers and bending joints cost more, so a big crowd only gets them up close
             boolean fine = tall >= (figures > 20 ? 34 : 18);
             List<Item> parts = new ArrayList<>();
-            limb(parts, p, t, -2, 12, walk, -4, 0, 2, 0, 16, 0, 32, 4, fine, Math.max(0, walk) * 1.1);   // right leg
-            limb(parts, p, t, 2, 12, -walk, 0, 4, 2, 16, 48, 0, 48, 4, fine, Math.max(0, -walk) * 1.1);  // left leg
+            limb(parts, base, t, -2, 12, stride, -4, 0, 2, 0, 16, 0, 32, 4, fine,
+                    tumbling ? 0.9 + Math.sin(beat * 13) * 0.6 : Math.max(0, walk) * 1.7);   // right leg
+            limb(parts, base, t, 2, 12, -stride, 0, 4, 2, 16, 48, 0, 48, 4, fine,
+                    tumbling ? 0.9 + Math.cos(beat * 14) * 0.6 : Math.max(0, -walk) * 1.7);  // left leg
+            double elbow = running ? -1.0 - Math.abs(walk) * 0.3 : raise == 0 ? -Math.abs(walk) * 0.7 - 0.08 : -0.25;
             if (lost == -1) { // a short, bleeding stump
-                parts.add(new Item(depth(p, -6, 21, 0), () -> {
-                    skinBox(p, -4 - arm, 20, -2, -4, 24, 2, t, 40, 16, arm, 4, 4, 0);
-                    blockNow(p, -4 - arm - 0.3, 18.6, -2.3, -4 + 0.3, 20.2, 2.3, 0xFF9A0000);
+                parts.add(new Item(depth(upper, -6, 21, 0), () -> {
+                    skinBox(upper, -4 - arm, 20, -2, -4, 24, 2, t, 40, 16, arm, 4, 4, 0);
+                    blockNow(upper, -4 - arm - 0.3, 18.6, -2.3, -4 + 0.3, 20.2, 2.3, 0xFF9A0000);
                 }));
             } else {
-                limb(parts, p, t, -4, 22, -walk - raise, -4 - arm, -4, 2, 40, 16, 40, 32, arm, fine,
-                        raise == 0 ? -Math.abs(walk) * 0.7 - 0.08 : -0.25);
+                limb(parts, upper, t, -4, 22, -(running ? walk * 1.5 : walk) - armRight, -4 - arm, -4, 2,
+                        40, 16, 40, 32, arm, fine, elbow);
             }
             if (lost == 1) { // a short, bleeding stump
-                parts.add(new Item(depth(p, 6, 21, 0), () -> {
-                    skinBox(p, 4, 20, -2, 4 + arm, 24, 2, t, 32, 48, arm, 4, 4, 0);
-                    blockNow(p, 4 - 0.3, 18.6, -2.3, 4 + arm + 0.3, 20.2, 2.3, 0xFF9A0000);
+                parts.add(new Item(depth(upper, 6, 21, 0), () -> {
+                    skinBox(upper, 4, 20, -2, 4 + arm, 24, 2, t, 32, 48, arm, 4, 4, 0);
+                    blockNow(upper, 4 - 0.3, 18.6, -2.3, 4 + arm + 0.3, 20.2, 2.3, 0xFF9A0000);
                 }));
             } else {
-                limb(parts, p, t, 4, 22, walk - raise, 4, 4 + arm, 2, 32, 48, 48, 48, arm, fine,
-                        raise == 0 ? -Math.abs(walk) * 0.7 - 0.08 : -0.25);
+                limb(parts, upper, t, 4, 22, (running ? walk * 1.5 : walk) - armLeft, 4, 4 + arm, 2,
+                        32, 48, 48, 48, arm, fine, elbow);
             }
-            parts.add(new Item(depth(p, 0, 18, 0), () -> {
-                skinBox(p, -4, 12, -2, 4, 24, 2, t, 16, 16, 8, 4, 12, 0);
-                if (fine) skinBox(p, -4.25, 11.75, -2.25, 4.25, 24.25, 2.25, t, 16, 32, 8, 4, 12, 0); // jacket
+            parts.add(new Item(depth(upper, 0, 18, 0), () -> {
+                skinBox(upper, -4, 12, -2, 4, 24, 2, t, 16, 16, 8, 4, 12, 0);
+                if (fine) skinBox(upper, -4.25, 11.75, -2.25, 4.25, 24.25, 2.25, t, 16, 32, 8, 4, 12, 0); // jacket
             }));
-            Pose head = p.move(0, 24, 0).turnY(Math.sin(clock) * 0.35).turnX(Math.sin(clock * 1.7) * 0.08)
+            Pose head = upper.move(0, 24, 0)
+                    .turnY(tumbling ? Math.sin(beat * 9) * 0.7 : Math.sin(clock) * (running ? 0.15 : 0.5))
+                    .turnX(running ? -0.16 : cheering ? -0.25 : Math.sin(clock * 1.7) * 0.1)
                     .move(0, -24, 0); // looking about
-            parts.add(new Item(depth(p, 0, 28, 0), () -> {
+            parts.add(new Item(depth(upper, 0, 28, 0), () -> {
                 skinBox(head, -4, 24, -4, 4, 32, 4, t, 0, 0, 8, 8, 8, 0);
                 skinBox(head, -4.4, 23.6, -4.4, 4.4, 32.4, 4.4, t, 32, 0, 8, 8, 8, 0); // hat layer
             }));
@@ -444,11 +528,17 @@ final class Scene3D {
         for (double at = y - height; at < y; at += 2.5) discNow(x, at, z, radius, shade(side, 0.7 + 0.3 * (at - y + height) / height));
         discNow(x, y, z, radius, shade(top, 1));
         discNow(x, y + 0.1, z, radius * 0.9, shade(top, 0.9));
+        for (int i = 0; i < 36; i++) { // scuffs and grit
+            double round = i * 2.39996, out = radius * 0.88 * Math.sqrt((i + 0.5) / 36);
+            discNow(x + Math.cos(round) * out, y + 0.2, z + Math.sin(round) * out, 1.2 + i * 7 % 4,
+                    (i & 1) == 0 ? 0x24000000 : 0x18FFFFFF);
+        }
     }
 
     /** A soft shadow under something standing on the floor at height y. */
     void shadow(double x, double y, double z, double radius) {
         shadows.add(new Item(project(x, y, z)[2], () -> {
+            discNow(x + radius * 0.55, y + 0.5, z - radius * 0.3, radius * 1.15, 0x2C000814); // cast by the sun
             discNow(x, y + 0.6, z, radius, 0x38000000);
             discNow(x, y + 0.7, z, radius * 0.65, 0x40000000);
         }));
@@ -467,6 +557,30 @@ final class Scene3D {
             oval(-q * 0.08, -q * 0.1, q * 0.86, q * 0.86, shade(color, 0.85));
             oval(-q * 0.18, -q * 0.22, q * 0.62, q * 0.62, shade(color, 1));
             oval(-q * 0.34, -q * 0.38, q * 0.2, q * 0.2, 0x90FFFFFF);
+            g.pose().popMatrix();
+        }));
+    }
+
+    /** A rounded clump of leaves: dark underneath, lit from above, with a ragged edge. */
+    void foliage(double x, double y, double z, double radius, int color) {
+        double[] at = project(x, y, z);
+        double r = radius * zoom;
+        double away = haze == 0 ? 0 : Math.max(0, Math.min(0.5, (-at[2] - 110) / 420));
+        int base = away > 0 ? mixed(color, haze, away) : color;
+        int seed = (int) (x * 7 + z * 13 + y * 3);
+        items.add(new Item(at[2], () -> {
+            g.pose().pushMatrix();
+            g.pose().translate((float) at[0], (float) at[1]);
+            double q = r / 3; // drawn at three times the size, which is a third of the work
+            g.pose().scale(3, 3);
+            oval(0, 0, q, q * 0.86, shade(base, 0.52));
+            oval(-q * 0.1, -q * 0.14, q * 0.82, q * 0.68, shade(base, 0.76));
+            oval(-q * 0.22, -q * 0.3, q * 0.52, q * 0.4, shade(base, 0.98));
+            for (int i = 0; i < 7; i++) { // stray leaves round the edge
+                double a = i * 2.39996 + seed, out = q * (0.82 + (i % 3) * 0.12);
+                int lx = (int) Math.round(Math.cos(a) * out), ly = (int) Math.round(Math.sin(a) * out * 0.86);
+                g.fill(lx, ly, lx + 2, ly + 1, shade(base, ly < 0 ? 0.95 : 0.6));
+            }
             g.pose().popMatrix();
         }));
     }
@@ -506,6 +620,7 @@ final class Scene3D {
     void sky(int x, int y, int w, int h, int top, int bottom, int stars) {
         long now = System.currentTimeMillis();
         int horizon = y + h * 2 / 5;
+        haze = mixed(bottom, top, 0.35);
         g.fillGradient(x + 1, y + 1, x + w - 1, horizon, top, bottom);
         g.fillGradient(x + 1, horizon, x + w - 1, y + h - 1, bottom, mixed(bottom, top, 0.7));
         boolean day = light(top) > 85 && light(bottom) > 150;
@@ -528,12 +643,14 @@ final class Scene3D {
             for (int i = 0; i < 6; i++) {
                 int cx = x + (int) ((i * 83 + now / (180.0 + i * 40)) % (w + 80)) - 40;
                 int cy = y + 10 + i * 29 % Math.max(1, h / 5), size = 12 + i * 7 % 14;
-                g.fill(cx - size, cy, cx + size, cy + 3, 0x70000000 | cloud);
-                disc(cx - size / 3, cy - 1, size / 3, 0x60000000 | cloud);
-                disc(cx + size / 4, cy - 2, size / 2, 0x58000000 | cloud);
-                g.fill(cx - size * 3 / 4, cy + 3, cx + size * 3 / 4, cy + 4, 0x38000000 | cloud);
+                for (int puff = 1; puff < 6; puff++) { // many faint rounds make a soft cloud
+                    int px = cx + (puff - 3) * size / 3, r = Math.max(2, size / 2 - Math.abs(puff - 3) * size / 9);
+                    disc(px, cy - (puff * 5 % 3), r, 0x24000000 | cloud);
+                    g.fill(px - r / 2, cy - (puff * 5 % 3) - r + 1, px + r / 2, cy - (puff * 5 % 3), 0x30FFFFFF);
+                }
             }
         }
+        g.fillGradient(x + 1, horizon, x + w - 1, horizon + 22, 0x2CFFF0DC, 0x00FFF0DC); // haze on the horizon
         g.fillGradient(x + 1, horizon - 16, x + w - 1, horizon, bottom & 0x00FFFFFF, 0x50FFFFFF & (bottom | 0x202020) | 0x50000000);
     }
 

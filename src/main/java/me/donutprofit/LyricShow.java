@@ -25,6 +25,28 @@ final class LyricShow {
         return LyricWords.times(words, start, i + 1 < lines.size() ? lines.get(i + 1).at() : start + 5000);
     }
 
+    private static long lineEnd(List<Music.Line> lines, int i) {
+        return i + 1 < lines.size() ? lines.get(i + 1).at() : lines.get(i).at() + 5000;
+    }
+
+    private static List<Music.Line> pacedSong;
+    private static double songPace = 200;
+
+    /** How long this song usually takes per letter: the middle value over all its lines. */
+    private static double pace(List<Music.Line> lines) {
+        if (lines != pacedSong) {
+            List<Double> all = new ArrayList<>();
+            for (int i = 0; i + 1 < lines.size(); i++) {
+                String[] w = words(lines.get(i).text());
+                if (w.length > 0) all.add((lines.get(i + 1).at() - lines.get(i).at()) / (double) LyricWords.units(w));
+            }
+            all.sort(null);
+            songPace = all.isEmpty() ? 200 : Math.max(40, Math.min(450, all.get(all.size() / 2)));
+            pacedSong = lines;
+        }
+        return songPace;
+    }
+
     private static float[] middle(Area a, int count, long seed) {
         if (Settings.lyricArea == LyricWords.MY_SPOT) return new float[]{a.spotX, a.spotY};
         float[] f = LyricWords.spot(Settings.lyricArea, count, seed);
@@ -40,8 +62,9 @@ final class LyricShow {
         int now = Music.current(lines, time);
         if (now < 0) return;
         switch (Settings.lyricMode) {
-            case LyricWords.ONE, LyricWords.SCATTER -> loose(g, font, lines, now, time, a, scale);
+            case LyricWords.ONE, LyricWords.SCATTER, LyricWords.BIG -> loose(g, font, lines, now, time, a, scale);
             case LyricWords.STACK -> stack(g, font, lines, now, time, a, scale);
+            case LyricWords.FILL, LyricWords.BALL, LyricWords.TWO -> karaoke(g, font, lines, now, time, a, scale);
             default -> whole(g, font, lines, now, time, a, scale);
         }
     }
@@ -138,6 +161,7 @@ final class LyricShow {
             return;
         }
 
+        double[] lit = LyricWords.lit(words, start, LyricWords.span(words, start, lineEnd(lines, i), pace(lines)), time);
         for (Placed w : place(font, words, mid[0], mid[1], room, scale)) {
             int k = w.index();
             float tilt = tilt(start, k);
@@ -147,13 +171,15 @@ final class LyricShow {
             float x = w.x(), y = w.y(), size = scale;
             int colour = Lyrics.colour();
             if (mode == LyricWords.KARAOKE) {
-                boolean current = time >= at[k] && (k + 1 == words.length || time < at[k + 1]);
                 if (!going) {
                     anim = Settings.lyricIn;
                     move = (time - start) / (float) IN;
-                    if (current) size *= 1.22F;
-                    if (age < 0) colour = 0x8A8A8A;
-                    else if (!current) colour = 0xFFFFFF;
+                    if (lit[k] > 0 && lit[k] < w.text().length()) { // being sung: fills as it goes
+                        Lyrics.fill(g, font, w.text(), x, y, (int) room, size * 1.22F, lit[k], colour,
+                                Settings.lyricGlow);
+                        continue;
+                    }
+                    colour = lit[k] <= 0 ? 0x8A8A8A : 0xFFFFFF;
                 }
             } else if (mode == LyricWords.FLY) {
                 if (!going) { // from all sides, meeting in their places
@@ -181,7 +207,8 @@ final class LyricShow {
     /** One Word and Scatter: every word pops up, stays for the time picked, then goes. */
     private static void loose(GuiGraphics g, Font font, List<Music.Line> lines, int now, long time, Area a,
                               float scale) {
-        boolean single = Settings.lyricMode == LyricWords.ONE;
+        boolean big = Settings.lyricMode == LyricWords.BIG;
+        boolean single = big || Settings.lyricMode == LyricWords.ONE;
         long hold = Settings.lyricHold > 0 ? Settings.lyricHold * 100L : single ? Long.MAX_VALUE / 4 : 2000;
         long newer = Long.MAX_VALUE / 2;
         int shown = 0;
@@ -203,16 +230,79 @@ final class LyricShow {
                 shown++;
                 long seed = lines.get(i).at() + k * 977L;
                 float[] mid = middle(a, i * 5 + k, seed);
-                float size = scale * (single ? 1.7F : 0.8F + LyricWords.roll(seed, 3) * 0.6F);
+                float size = scale * (big ? 2.9F : single ? 1.7F : 0.8F + LyricWords.roll(seed, 3) * 0.6F);
                 if (!single && Settings.lyricArea != LyricWords.ANYWHERE && Settings.lyricArea != 6) {
                     mid[0] += (LyricWords.roll(seed, 4) - 0.5F) * Math.min(a.w * 0.5F, 150 * scale);
                     mid[1] += (LyricWords.roll(seed, 5) - 0.5F) * Math.min(a.h * 0.3F, 60 * scale);
                 }
+                if (big && age < 320) shockwave(g, mid[0], mid[1], age / 320F, scale);
                 Lyrics.line(g, font, words[k], mid[0], mid[1], (int) room(a, mid[0], a.w * 0.8F), size,
                         going ? Settings.lyricOut : Settings.lyricIn,
                         going ? (age - end) / (float) OUT : age / (float) IN, going, Lyrics.colour(),
                         Settings.lyricGlow, tilt(seed, k));
             }
+        }
+    }
+
+    /** Two bright bars that fly apart as a big word lands. */
+    private static void shockwave(GuiGraphics g, float cx, float cy, float t, float scale) {
+        int alpha = (int) (200 * (1 - t)) << 24, colour = alpha | Lyrics.colour() & 0xFFFFFF;
+        int reach = (int) ((20 + t * 110) * scale), tall = (int) (1 + 10 * (1 - t) * scale);
+        g.fill((int) cx - reach - 16, (int) cy - 1, (int) cx - reach, (int) cy + 1, colour);
+        g.fill((int) cx + reach, (int) cy - 1, (int) cx + reach + 16, (int) cy + 1, colour);
+        g.fill((int) cx - reach, (int) cy - tall, (int) cx - reach + 2, (int) cy + tall, colour);
+        g.fill((int) cx + reach - 2, (int) cy - tall, (int) cx + reach, (int) cy + tall, colour);
+    }
+
+    /** The whole line waits in grey and lights up as it is sung. */
+    private static void karaoke(GuiGraphics g, Font font, List<Music.Line> lines, int now, long time, Area a,
+                                float scale) {
+        String[] words = words(lines.get(now).text());
+        if (words.length == 0) return;
+        long start = lines.get(now).at();
+        double span = LyricWords.span(words, start, lineEnd(lines, now), pace(lines));
+        double[] lit = LyricWords.lit(words, start, span, time);
+        if (Settings.lyricHold > 0 && time - start - span > Settings.lyricHold * 100L) return;
+        float[] mid = middle(a, now, lines.get(now).at());
+        float room = room(a, mid[0], Settings.lyricArea == LyricWords.MY_SPOT ? a.spotW : a.w * 0.8F);
+        List<List<Placed>> rows = rows(font, words, room, scale, false);
+        float tall = 13 * scale, space = Lyrics.width(font, " ") * scale;
+        float y = mid[1] - (rows.size() - 1) * tall / 2;
+        float ballX = -1, ballY = 0;
+        for (List<Placed> row : rows) {
+            StringBuilder text = new StringBuilder();
+            float total = -space;
+            for (Placed p : row) {
+                text.append(text.length() > 0 ? " " : "").append(p.text());
+                total += p.x() + space;
+            }
+            float x = mid[0] - total / 2;
+            double sung = 0;
+            for (Placed p : row) {
+                int k = p.index();
+                float done = (float) (lit[k] / p.text().length());
+                sung += lit[k];
+                boolean last = p == row.get(row.size() - 1);
+                if (lit[k] >= p.text().length() && !last) sung += 1; // the gap after it
+                if (lit[k] > 0 && (k + 1 == words.length || lit[k + 1] <= 0)) {
+                    float next = !last ? p.x() / 2 + space : 0;
+                    ballX = x + p.x() / 2 + next * done;
+                    ballY = y - 9 * scale - (float) Math.sin(done * Math.PI) * 11 * scale;
+                }
+                x += p.x() + space;
+            }
+            Lyrics.fill(g, font, text.toString(), mid[0], y, (int) room, scale, sung,
+                    Lyrics.colour(), Settings.lyricGlow);
+            y += tall;
+        }
+        if (Settings.lyricMode == LyricWords.BALL && ballX >= 0) {
+            int r = Math.max(2, Math.round(2.4F * scale)), c = 0xFF000000 | Lyrics.colour();
+            Ui.round(g, (int) ballX - r - 1, (int) ballY - r - 1, r * 2 + 2, r * 2 + 2, r + 1, 0x60000000 | c & 0xFFFFFF);
+            Ui.round(g, (int) ballX - r, (int) ballY - r, r * 2, r * 2, r, c);
+        }
+        if (Settings.lyricMode == LyricWords.TWO && now + 1 < lines.size() && !lines.get(now + 1).text().isBlank()) {
+            Lyrics.line(g, font, lines.get(now + 1).text().trim(), mid[0], y + 2 * scale, (int) room, scale * 0.75F, 0,
+                    1, false, 0x8A8A8A, false, 0);
         }
     }
 

@@ -3,8 +3,8 @@ package me.donutprofit;
 /** When each word starts and where it lands. No Minecraft code in here. */
 final class LyricWords {
     static final String[] MODES = {"Whole Line", "Word By Word", "Karaoke", "Fly Together",
-            "One Word", "Scatter", "Stack", "Staircase"};
-    static final int LINE = 0, BUILD = 1, KARAOKE = 2, FLY = 3, ONE = 4, SCATTER = 5, STACK = 6, STAIRS = 7;
+            "One Word", "Scatter", "Stack", "Staircase", "Colour Fill", "Bouncy Ball", "Two Lines", "Big Word"};
+    static final int LINE = 0, BUILD = 1, KARAOKE = 2, FLY = 3, ONE = 4, SCATTER = 5, STACK = 6, STAIRS = 7, FILL = 8, BALL = 9, TWO = 10, BIG = 11;
 
     static final String[] AREAS = {"My Spot", "Middle", "Top", "Bottom", "Left", "Right", "Around Aim", "Anywhere"};
     static final int MY_SPOT = 0, ANYWHERE = 7;
@@ -22,6 +22,33 @@ final class LyricWords {
         for (int i = 0; i < words.length; i++) {
             out[i] = start + (long) (span * before / total);
             before += words[i].length() + 2;
+        }
+        return out;
+    }
+
+    /** Letters in a line, counting one for each gap between words. */
+    static int units(String[] words) {
+        int n = words.length - 1;
+        for (String w : words) n += w.length();
+        return Math.max(1, n);
+    }
+
+    /**
+     * How long to spend lighting up a line, in milliseconds. pace is how long the song usually takes over
+     * a letter, so a fast song sweeps fast, and a break after the line does not drag it out.
+     */
+    static double span(String[] words, long start, long next, double pace) {
+        return Math.max(1, Math.min((next - start) * 0.95, units(words) * pace * 1.1));
+    }
+
+    /** How many letters of each word are lit at this moment, part letters included. */
+    static double[] lit(String[] words, long start, double span, long time) {
+        double at = (time - start) / span * units(words);
+        double[] out = new double[words.length];
+        int before = 0;
+        for (int i = 0; i < words.length; i++) {
+            out[i] = Math.max(0, Math.min(words[i].length(), at - before));
+            before += words[i].length() + 1;
         }
         return out;
     }

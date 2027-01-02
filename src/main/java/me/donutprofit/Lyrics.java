@@ -198,6 +198,44 @@ final class Lyrics {
         g.pose().popMatrix();
     }
 
+    /** A line in grey with its first few letters lit in the chosen colour; half a letter means half lit. */
+    static void fill(GuiGraphics g, Font font, String words, float cx, float cy, int room, float scale, double letters,
+                     int rgb, boolean glow) {
+        if (Settings.lyricCaps) words = words.toUpperCase(java.util.Locale.ROOT);
+        Component shown = styled(words, Settings.lyricFont);
+        int width = font.width(shown);
+        if (width == 0) return;
+        float fit = Math.min(scale, room / (float) width);
+        g.pose().pushMatrix();
+        g.pose().translate(cx, cy);
+        g.pose().scale(fit, fit);
+        int whole = (int) Math.max(0, Math.min(words.length(), letters));
+        int lit = font.width(styled(words.substring(0, whole), Settings.lyricFont));
+        if (whole < words.length()) { // part of the way across the next letter
+            lit += (int) Math.round((letters - whole)
+                    * font.width(styled(words.substring(whole, whole + 1), Settings.lyricFont)));
+        } else {
+            lit += 2;
+        }
+        int x = -width / 2;
+        g.drawString(font, shown, x, -4, see(0.9F, 0x8A8A8A), true);
+        if (lit > 0) {
+            g.enableScissor(x - 3, -10, x + lit, 12);
+            if (Settings.lyricColor == LyricStyle.NEON) {
+                for (int left = -3; left < lit; left += 3) {
+                    long time = System.currentTimeMillis();
+                    g.enableScissor(x + left, -10, x + left + 3, 12);
+                    g.drawString(font, shown, x, -4, see(1F, LyricStyle.neon(left / 90.0 - time / 900.0)), false);
+                    g.disableScissor();
+                }
+            } else {
+                text(g, font, shown, x, -4, rgb, 1F, glow);
+            }
+            g.disableScissor();
+        }
+        g.pose().popMatrix();
+    }
+
     private static void text(GuiGraphics g, Font font, Component words, int x, int y, int rgb, float alpha,
                              boolean glow) {
         if (glow) {
@@ -285,26 +323,26 @@ final class Lyrics {
         int quarter = (w - 12) / 4;
         for (int i = 0; i < LyricWords.MODES.length; i++) {
             int mode = i;
-            m.button(g, x + i % 4 * (quarter + 4), y + i / 4 * 17, quarter, LyricWords.MODES[i],
+            m.button(g, x + i % 4 * (quarter + 4), y + i / 4 * 16, quarter, LyricWords.MODES[i],
                     Settings.lyricMode == i, () -> {
                         Settings.lyricMode = mode;
                         Settings.save();
                     });
         }
         int half = (w - 4) / 2;
-        m.button(g, x, y + 38, half, "Where: " + LyricWords.AREAS[Settings.lyricArea], false, () -> {
+        m.button(g, x, y + 50, half, "Where: " + LyricWords.AREAS[Settings.lyricArea], false, () -> {
             Settings.lyricArea = (Settings.lyricArea + 1) % LyricWords.AREAS.length;
             Settings.save();
         });
-        m.button(g, x + half + 4, y + 38, half, "Tilted Words: " + (Settings.lyricTilt ? "On" : "Off"),
+        m.button(g, x + half + 4, y + 50, half, "Tilted Words: " + (Settings.lyricTilt ? "On" : "Off"),
                 Settings.lyricTilt, () -> {
                     Settings.lyricTilt = !Settings.lyricTilt;
                     Settings.save();
                 });
         // how long words stay up, in tenths of a second
-        m.button(g, x, y + 56, 24, "-", false, () -> stay(Settings.lyricHold - 2));
+        m.button(g, x, y + 67, 24, "-", false, () -> stay(Settings.lyricHold - 2));
         String stays = Settings.lyricHold == 0 ? "Stays: Auto" : String.format("Stays: %.1fs", Settings.lyricHold / 10.0);
-        m.button(g, x + 28, y + 56, half - 56, stays, false, () -> m.ask("How long words stay",
+        m.button(g, x + 28, y + 67, half - 56, stays, false, () -> m.ask("How long words stay",
                 "Seconds, e.g. 1.5 (0 = auto)", String.valueOf(Settings.lyricHold / 10.0), t -> {
                     try {
                         double seconds = Double.parseDouble(t.trim().replace("s", ""));
@@ -315,9 +353,9 @@ final class Lyrics {
                         return false;
                     }
                 }));
-        m.button(g, x + half - 24, y + 56, 24, "+", false, () -> stay(Settings.lyricHold + 2));
-        sizer(m, g, font, x + half + 4, y + 56, half);
-        g.drawString(font, "How each word comes on and goes off is picked in Look.", x, y + 76, Ui.DIM);
+        m.button(g, x + half - 24, y + 67, 24, "+", false, () -> stay(Settings.lyricHold + 2));
+        sizer(m, g, font, x + half + 4, y + 67, half);
+        g.drawString(font, "How each word comes on and goes off is picked in Look.", x, y + 86, Ui.DIM);
     }
 
     private static void stay(int tenths) {

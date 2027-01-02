@@ -63,7 +63,7 @@ final class MenuScreen extends Screen {
         addWidget(search); // drawn by hand, on top of the panel
         twitchBox = field(Settings.twitch, "Twitch name", 25, t -> Settings.twitch = t);
         youtubeBox = field(Settings.youtube, "YouTube @name", 100, t -> Settings.youtube = t);
-        commandBox = field(Settings.command, "!join", 20, t -> Settings.command = t.replace(" ", ""));
+        commandBox = field(Settings.command, "!loki", 20, t -> Settings.command = t.replace(" ", ""));
         itemBox = field(AuctionMenu.filter, "Search items", 40, t -> AuctionMenu.filter = t);
     }
 
@@ -232,7 +232,7 @@ final class MenuScreen extends Screen {
         int col = (w - 12) / 4;
         for (int i = 0; i < Sounds.ALL.length; i++) {
             int choice = i;
-            button(g, x + (i % 4) * (col + 4), y + 38 + (i / 4) * 17, col, Sounds.ALL[i][0],
+            Art.tile(this, g, Art.SOUNDS[i], Sounds.ALL[i][0], x + (i % 4) * (col + 4), y + 38 + (i / 4) * 17, col, 16,
                     Settings.soundChoice == i, () -> {
                         Settings.soundChoice = choice;
                         Settings.save();
@@ -256,33 +256,39 @@ final class MenuScreen extends Screen {
         }
         if (giveawayPage == 1) {
             int col = (w - 16) / 5;
-            for (int i = 0; i < 5; i++) {
+            for (int i = 0; i < Giveaway.STYLES.length; i++) {
                 int style = i;
-                button(g, x + i * (col + 4), y + 26, col, Giveaway.STYLES[i], Settings.giveawayStyle == i, () -> {
-                    Settings.giveawayStyle = style;
-                    Settings.save();
-                });
+                button(g, x + i % 5 * (col + 4), y + 24 + i / 5 * 16, col, Giveaway.STYLES[i],
+                        Settings.giveawayStyle == i, () -> {
+                            Settings.giveawayStyle = style;
+                            Settings.save();
+                        });
             }
-            button(g, x, y + 44, w, "Position: " + (Settings.boxX >= 0 ? "Custom (Edit HUD)" : Giveaway.CORNERS[Settings.giveawayCorner]), false, () -> {
+            button(g, x, y + 58, half, Settings.boxX >= 0 ? "Place: Custom" : Giveaway.CORNERS[Settings.giveawayCorner], false, () -> {
                 Settings.giveawayCorner = (Settings.giveawayCorner + 1) % Giveaway.CORNERS.length;
                 Settings.boxX = Settings.boxY = -1F; // back to the corners
                 Settings.save();
             });
-            if (Settings.giveawayStyle == 4) {
-                button(g, x, y + 60, half, "Colour: " + Giveaway.CARD_COLORS[Settings.giveawayColor], false, () -> {
-                    Settings.giveawayColor = (Settings.giveawayColor + 1) % Giveaway.CARD_COLORS.length;
+            button(g, x + half + 4, y + 58, half, "Prize: " + (Settings.prize.isBlank() ? "-" : Settings.prize), false,
+                    () -> ask("Giveaway prize", "e.g. 250M", Settings.prize, t -> {
+                        Settings.prize = t.trim();
+                        Settings.save();
+                        return true;
+                    }));
+            int count = Giveaway.CARD_COLORS.length, each = (w - 2 * (count - 1)) / count;
+            for (int i = 0; i < count; i++) {
+                int colour = i, sx = x + i * (each + 2);
+                int[] two = Giveaway.colours(i);
+                if (Settings.giveawayColor == i) Ui.round(g, sx - 1, y + 75, each + 2, 14, Ui.TEXT);
+                g.fillGradient(sx, y + 76, sx + each, y + 88, two[0], two[1]);
+                hit(sx, y + 76, each, 12, () -> {
+                    Settings.giveawayColor = colour;
                     Settings.save();
                 });
-                button(g, x + half + 4, y + 60, half, "Prize: " + (Settings.prize.isBlank() ? "-" : Settings.prize), false,
-                        () -> ask("Giveaway prize", "e.g. 255B", Settings.prize, t -> {
-                            Settings.prize = t.trim();
-                            Settings.save();
-                            return true;
-                        }));
-                Giveaway.draw(g, x + (w - 156) / 2, y + 78); // live preview
-                return;
             }
-            Giveaway.draw(g, x + (w - 150) / 2, y + 70); // live preview
+            if (Settings.giveawayStyle < 4) g.drawString(font, "Colours are for Card onwards", x, y + 92, Ui.DIM);
+            int[] size = Giveaway.size();
+            Giveaway.draw(g, x + (w - size[0]) / 2, y + (Settings.giveawayStyle < 4 ? 106 : 96)); // live preview
             return;
         }
         EditBox[] boxes = {twitchBox, youtubeBox};
@@ -759,8 +765,13 @@ final class MenuScreen extends Screen {
             g.drawString(font, "No Data Yet. Join DonutSMP.", cx + 6, top + 20, Ui.DIM);
             return;
         }
-        double[] range = Ui.range(p);
-        double min = range[0], max = range[1];
+        double[] shape = Ui.shape(p);
+        int highest = 0, lowest = 0; // the real money at the top and the bottom of the line
+        for (int i = 1; i < shape.length; i++) {
+            if (shape[i] > shape[highest]) highest = i;
+            if (shape[i] < shape[lowest]) lowest = i;
+        }
+        double min = p.get(lowest).money(), max = p.get(highest).money();
         String latest = Ui.plus(p.get(p.size() - 1).money());
         g.drawString(font, latest, cx + cw - 6 - font.width(latest), top + 5, Ui.GREEN);
         // amounts down the left side, the line to the right of them
@@ -774,10 +785,11 @@ final class MenuScreen extends Screen {
         if (mouseX >= gx - 3 && mouseX < gx + gw + 3 && mouseY >= gy && mouseY < gy + gh) {
             cursor = Math.max(0, Math.min(1, (mouseX - gx) / (double) Math.max(1, gw - 1)));
         }
-        double at = cursor * p.size();
-        double value = Ui.valueAt(p, at);
-        long time = p.get(Math.min(p.size() - 1, (int) at)).time();
-        int dotX = gx + (int) Math.round(cursor * (gw - 1)), dotY = Ui.graphY(p, value, gy, gh);
+        double at = cursor * (p.size() - 1);
+        History.Point near = p.get((int) Math.round(at));
+        double value = near.money();
+        long time = near.time();
+        int dotX = gx + (int) Math.round(cursor * (gw - 1)), dotY = Ui.graphY(shape, Ui.along(shape, at), gy, gh);
         g.fill(dotX, gy, dotX + 1, gy + gh, 0x90FFFFFF);
         g.fill(dotX - 3, dotY - 3, dotX + 4, dotY + 4, Ui.TEXT);
         g.fill(dotX - 2, dotY - 2, dotX + 3, dotY + 3, Ui.GREEN);

@@ -37,6 +37,8 @@ final class Payments {
             line("You (?:were|have been) paid " + AMOUNT + " (?:by|from) " + NAME),
             line("You(?: have|'ve)? received " + AMOUNT + " from " + NAME),
             line("Payment received:? " + AMOUNT + " from " + NAME)};
+    // the summary when you log back in, which names nobody
+    private static final Pattern AWAY = line("You were paid " + AMOUNT + " while you were (?:away|offline|gone)");
     private static final String TAX = "(?: \\(\\+\\$\\s?(?<tax>[\\d.,]+)\\s?(?<taxunit>[KMBTkmbt]?) tax\\))?";
     private static final Pattern[] SENT = {
             line("You (?:have )?(?:paid|sent) " + NAME + " " + AMOUNT + TAX),
@@ -103,10 +105,6 @@ final class Payments {
     /** actionBar: the message was shown above the hotbar. The same payment can show there and in chat. */
     void read(String message, boolean actionBar) {
         String text = plain(message);
-        if (text.contains("$")) {
-            recent.addLast(text);
-            if (recent.size() > 5) recent.removeFirst();
-        }
         long now = System.currentTimeMillis();
         if (text.equals(lastSeen) && actionBar != lastBar && now - lastAt < 2000) return;
         if (actionBar && text.equals(lastSeen) && now - lastAt < 5000) return; // the bar is resent while it shows
@@ -116,6 +114,9 @@ final class Payments {
         Matcher m = first(GOT, text);
         if (m != null) {
             name = m.group("name");
+            amount = value(m.group("amount"), m.group("unit"));
+        } else if ((m = AWAY.matcher(text)).find()) {
+            name = "";
             amount = value(m.group("amount"), m.group("unit"));
         } else if ((m = BOUGHT.matcher(text)).find()) {
             name = "";
@@ -129,12 +130,21 @@ final class Payments {
             if (m.group("tax") != null) amount += value(m.group("tax"), m.group("taxunit"));
             amount = -amount;
         } else {
+            note("NOT counted: " + text);
             return;
         }
+        note("counted " + Ui.signed(amount) + ": " + text);
         lastSeen = text;
         lastAt = now;
         lastBar = actionBar;
         record(name, amount);
+    }
+
+    /** For /profit debug: what came in with a $ in it, and what was made of it. */
+    private void note(String line) {
+        if (!line.contains("$")) return;
+        recent.addLast(line);
+        if (recent.size() > 8) recent.removeFirst();
     }
 
     private static Matcher first(Pattern[] patterns, String text) {

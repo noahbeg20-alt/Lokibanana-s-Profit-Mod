@@ -52,6 +52,7 @@ final class Arena {
             WOUNDS.clear();
         }
         UNNAMED.clear();
+        scare = 0;
         if (hurtAt.length < n) hurtAt = new double[n];
         // injuries never change when anyone goes out, so the game takes just as long
         for (int i = 0; i < n; i++) hurtAt[i] = luck(i, 810) < 0.55 ? 0.08 + luck(i, 811) * 0.7 : 2;
@@ -133,9 +134,12 @@ final class Arena {
     /** Sets the view; once somebody has won it closes in on them. */
     static void camera(double yaw, double pitch, double zoom, double lx, double ly, double lz,
                                double wx, double wy, double wz) {
-        double t = ease(done);
-        s.camera(lerp(yaw, yaw * 0.3, t), lerp(pitch, 0.25, t), lerp(zoom * 0.9, Math.max(zoom, 1.9), t) * viewZoom,
-                lerp(lx, wx, t), lerp(ly, wy + 5, t), lerp(lz, wz, t));
+        double t = ease(done), intro = 1 - ease(p / 0.09);
+        yaw += intro * 0.85;
+        pitch += intro * 0.16;
+        s.camera(lerp(yaw, yaw * 0.3, t), lerp(pitch, 0.25, t),
+                lerp(zoom * 0.86 * (1 - intro * 0.28), Math.max(zoom, 1.9), t) * viewZoom,
+                lerp(lx, wx, t), lerp(ly, wy + 13, t), lerp(lz, wz, t));
     }
 
     static Scene3D.Pose at(double px, double py, double pz, double yaw, double size) {
@@ -190,8 +194,39 @@ final class Arena {
     /** A player standing at a spot; the winner jumps for joy once the game is over. */
     static void stand(int i, double px, double py, double pz, double yaw, double size, double walk) {
         boolean cheering = done > 0 && i == winner;
-        if (cheering) py += Math.abs(Math.sin(now / 160.0)) * 9;
-        figure(i, at(px, py, pz, yaw, size), cheering ? 0 : walk, cheering ? 2.8 : 0);
+        if (cheering) { // big jumps, spinning round on every other one
+            double hop = now / 380.0;
+            py += Math.abs(Math.sin(hop * Math.PI)) * 9;
+            if ((long) hop % 2 == 1) yaw += (hop % 1) * TAU;
+            figure(i, at(px, py, pz, yaw, size), 0, 2.8);
+            return;
+        }
+        double dx = px - scareX, dz = pz - scareZ, away = Math.hypot(dx, dz);
+        double fright = away > 1 && away < 90 ? scare * (1 - away / 90) : 0;
+        double raise = 0;
+        if (fright > 0.05) { // somebody went out close by: leap back with their arms up
+            px += dx / away * fright * 16;
+            pz += dz / away * fright * 10;
+            py += Math.sin(Math.min(1, fright) * Math.PI) * 9;
+            yaw = Math.atan2(-dx, -dz);
+            raise = fright * 2.4;
+        }
+        if (walk != 0 && done == 0 && n <= 24 && py < 2) dust(i, px, py, pz, yaw, size);
+        figure(i, at(px, py, pz, yaw, size), walk, raise);
+    }
+
+    // where the last blow landed and how fresh it is, set by the game that wants people to jump
+    static double scareX, scareZ, scare;
+
+    private static void dust(int i, double px, double py, double pz, double yaw, double size) {
+        for (int k = 0; k < 2; k++) {
+            double q = (now / 320.0 + k * 0.5 + i * 0.31) % 1;
+            double back = (5 + q * 13) * size, side = (k * 2 - 1) * 3 * size;
+            double big = (1 - q) * 3.4 * size;
+            s.box(px - Math.sin(yaw) * back + Math.cos(yaw) * side, py + 1 + q * 5 * size,
+                    pz - Math.cos(yaw) * back - Math.sin(yaw) * side, big, big, big,
+                    (int) ((1 - q) * 170) << 24 | 0xD8CCB4);
+        }
     }
 
     static void tag(int i, double px, double py, double pz, boolean always) {

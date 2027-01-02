@@ -130,16 +130,20 @@ public class DonutProfit implements ClientModInitializer {
         });
 
         ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
-            if (!overlay) onMessage(message.getString());
-            else if (onDonut(Minecraft.getInstance())) payments(Minecraft.getInstance()).read(message.getString(), true);
+            receive(message, overlay);
             return true;
         });
+        // another mod may hide a payment message from chat; it still happened
+        ClientReceiveMessageEvents.GAME_CANCELED.register(DonutProfit::receive);
         ClientReceiveMessageEvents.CHAT.register((message, signed, sender, params, time) ->
                 onMessage(message.getString()));
 
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("donutprofit", "hud"),
                 (graphics, delta) -> {
-                    if (!Minecraft.getInstance().options.hideGui) Overlay.draw(graphics);
+                    if (!Minecraft.getInstance().options.hideGui) {
+                        Nature.overlay(graphics);
+                        Overlay.draw(graphics);
+                    }
                     drawHud(graphics);
                     if (!Minecraft.getInstance().options.hideGui) {
                         Popups.drawOnScreen(graphics);
@@ -165,6 +169,8 @@ public class DonutProfit implements ClientModInitializer {
                         }))
                         .then(ClientCommandManager.literal("debug").executes(c -> {
                             List<String> lines = sidebar(c.getSource().getClient());
+                            c.getSource().sendFeedback(Component.literal(
+                                    "On DonutSMP: " + (onDonut(c.getSource().getClient()) ? "yes" : "NO")));
                             c.getSource().sendFeedback(Component.literal("Sidebar Lines: " + lines.size()));
                             lines.forEach(l -> c.getSource().sendFeedback(Component.literal("[" + l + "]")));
                             c.getSource().sendFeedback(Component.literal("Recent Money Messages:"));
@@ -177,6 +183,15 @@ public class DonutProfit implements ClientModInitializer {
     private static History history(Minecraft mc) {
         if (history == null) history = new History(mc.getUser().getProfileId());
         return history;
+    }
+
+    private static Component lastReceived;
+
+    private static void receive(Component message, boolean overlay) {
+        if (message == lastReceived) return; // the very same message, reported twice
+        lastReceived = message;
+        if (!overlay) onMessage(message.getString());
+        else if (onDonut(Minecraft.getInstance())) payments(Minecraft.getInstance()).read(message.getString(), true);
     }
 
     private static void onMessage(String text) {
@@ -280,7 +295,7 @@ public class DonutProfit implements ClientModInitializer {
         }
     }
 
-    /** A card that flips every 2 seconds between win streak and session profit. */
+    /** A card whose words swap every 2 seconds between win streak and session profit. The card stays still. */
     static void drawCard(GuiGraphics g, Minecraft mc) {
         int w = baseWidth(mc), h = 54;
         float scale = Settings.scale / 100F;
@@ -292,12 +307,21 @@ public class DonutProfit implements ClientModInitializer {
         boolean won = StreakCard.justWon();
         boolean streakSide = won || (time / 2000) % 2 == 0;
         long part = time % 2000;
-        // squash to nothing just before the change, then grow back after it
-        float flip = won ? 1F : Math.max(0.02F, Math.min(1F, Math.min(part, 2000 - part) / 150F));
+        // the words slide up and fade out before the change; the new ones come up from underneath
+        float slide = 0F, fade = 1F;
+        if (!won && part >= 1700) {
+            float u = (part - 1700) / 300F;
+            slide = -18F * u * u;
+            fade = 1F - u;
+        } else if (!won && part < 300) {
+            float u = part / 300F;
+            slide = 18F * (1F - u) * (1F - u);
+            fade = u;
+        }
 
         g.pose().pushMatrix();
         g.pose().translate(left + shownW / 2F, top);
-        g.pose().scale(scale * flip, scale);
+        g.pose().scale(scale, scale);
         g.pose().translate(-w / 2F, 0F);
 
         // a soft light behind the card that breathes: green while you're up, red while you're down
@@ -313,23 +337,30 @@ public class DonutProfit implements ClientModInitializer {
             int from = Math.max(2, ry), to = Math.min(h - 2, ry + 5);
             if (to > from) g.fill(rx, from, rx + 1, to, 0x60FFFFFF);
         }
+        g.enableScissor(1, 1, w - 1, h - 1); // the words leave inside the box, not over the top of it
+        g.pose().pushMatrix();
+        g.pose().translate(0F, slide);
+        StreakCard.fade = fade;
         if (streakSide) {
             StreakCard.draw(g, mc, w, sessionProfit());
         } else {
             double profit = sessionProfit();
             int profitColor = profit < 0 ? Ui.RED : Ui.GREEN;
             String streak = String.valueOf(Settings.streak);
-            g.drawString(mc.font, "PROFIT THIS SESSION", 10, 7, 0xFFDDDDDD);
+            g.drawString(mc.font, "PROFIT THIS SESSION", 10, 7, StreakCard.solid(0xFFDDDDDD));
             g.pose().pushMatrix();
             g.pose().translate(10, 20);
             g.pose().scale(2F, 2F);
-            g.drawString(mc.font, Ui.signed(profit), 0, 0, profitColor);
+            g.drawString(mc.font, Ui.signed(profit), 0, 0, StreakCard.solid(profitColor));
             g.pose().popMatrix();
             String label = "Win streak: ";
-            g.drawString(mc.font, label, 10, 40, Ui.DIM);
+            g.drawString(mc.font, label, 10, 40, StreakCard.solid(Ui.DIM));
             g.drawString(mc.font, streak, 10 + mc.font.width(label), 40,
-                    streakSide ? profitColor : 0xFFFFD23F);
+                    StreakCard.solid(streakSide ? profitColor : 0xFFFFD23F));
         }
+        StreakCard.fade = 1F;
+        g.pose().popMatrix();
+        g.disableScissor();
         g.pose().popMatrix();
     }
 }

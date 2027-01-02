@@ -285,6 +285,15 @@ final class Games {
         }
         blood(g, x, y);
         banner(g, font, x, y, w, h);
+        if (!revealed && now >= startAt && p < 0.06) { // GO!
+            float big = (float) (4.5 - Arena.ease(p / 0.015) * 1.8);
+            g.pose().pushMatrix();
+            g.pose().translate(x + w / 2F, y + h * 0.36F);
+            g.pose().scale(big, big);
+            g.drawCenteredString(font, "GO!", 0, -4, 0xFFFFE030);
+            g.pose().popMatrix();
+        }
+        if (revealed) fireworks(g, x, y, w, h, now - revealedAt);
         if (revealed) {
             int pulse = (now / 300) % 2 == 0 ? 0xFFFFD700 : 0xFFFFF0A0;
             Ui.round(g, x + w / 2 - 80, y + h - 34, 160, 30, pulse);
@@ -293,6 +302,24 @@ final class Games {
             g.drawCenteredString(font, names.get(winner), x + w / 2, y + h - 18, Ui.TEXT);
         }
         g.disableScissor();
+    }
+
+    private static void fireworks(GuiGraphics g, int x, int y, int w, int h, long since) {
+        for (int i = 0; i < 7; i++) {
+            double t = since / 900.0 - i * 0.23;
+            if (t < 0) continue;
+            int go = (int) t;
+            double q = t - go;
+            int cx = x + 20 + (int) (Math.abs((i * 97L + go * 61L) * 31) % Math.max(1, w - 40));
+            int cy = y + 16 + (int) (Math.abs((i * 53L + go * 29L) * 17) % Math.max(1, h / 3));
+            int rgb = Arena.color(i + go) & 0xFFFFFF, alpha = (int) (255 * (1 - q));
+            for (int k = 0; k < 22; k++) {
+                double turn = k * Math.PI * 2 / 22, far = (1 - (1 - q) * (1 - q)) * (k % 2 == 0 ? 34 : 22);
+                int px = (int) (cx + Math.cos(turn) * far), py = (int) (cy + Math.sin(turn) * far + q * q * 14);
+                if (px < x + 1 || px > x + w - 3 || py < y + 1 || py > y + h - 3) continue;
+                g.fill(px, py, px + 2, py + 2, alpha << 24 | rgb);
+            }
+        }
     }
 
     /** The full screen version: a title card and countdown, then the game made big. */
