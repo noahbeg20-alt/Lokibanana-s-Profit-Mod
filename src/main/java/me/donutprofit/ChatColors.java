@@ -22,7 +22,7 @@ public final class ChatColors {
         int name = Settings.nameColorOn ? Settings.nameColor : -1;
         int sent = Settings.sentColorOn ? Settings.sentColor : -1;
         int got = Settings.gotColorOn ? Settings.gotColor : -1;
-        if (name < 0 && sent < 0 && got < 0 && Settings.friends.isEmpty()
+        if (name < 0 && sent < 0 && got < 0
                 && !message.getString().contains("tax")) return message;
 
         // split into plain characters, each remembering its style
@@ -51,13 +51,6 @@ public final class ChatColors {
         }
         String line = text.toString();
         int[] colors = ChatPaint.colors(line, online, name, sent, got);
-
-        for (String friend : Settings.friendList()) { // friends stand out over other names
-            for (int at = line.indexOf(friend); at >= 0; at = line.indexOf(friend, at + 1)) {
-                int end = at + friend.length();
-                if (!part(line, at - 1) && !part(line, end)) Arrays.fill(colors, at, end, Settings.friendColor);
-            }
-        }
 
         MutableComponent out = Component.empty();
         boolean changed = false;

@@ -35,6 +35,57 @@ final class Scenery {
         }
     }
 
+    // ---------------------------------------------------------------- what the ground is made of
+
+    private static int tone(int color, double light) {
+        int r = (int) Math.min(255, (color >> 16 & 255) * light), gr = (int) Math.min(255, (color >> 8 & 255) * light);
+        int b = (int) Math.min(255, (color & 255) * light);
+        return color & 0xFF000000 | r << 16 | gr << 8 | b;
+    }
+
+    /** Mottled patches, then whatever suits the colour: grass blades, sand ripples, boards or cracks. */
+    private static void texture(double z0, double z1, DoubleFunction<double[]> span, double top, int color) {
+        int r = color >> 16 & 255, gr = color >> 8 & 255, b = color & 255;
+        double big = Math.min(1, (z1 - z0) / 200.0);
+        for (int i = 0; i < (int) (90 * big); i++) {
+            double z = z0 + (i * 0.6180339 % 1) * (z1 - z0 - 16);
+            double[] at = span.apply(z + 6);
+            double wide = 8 + i * 7 % 20, px = at[0] + (i * 0.7548776 % 1) * (at[1] - at[0] - wide);
+            int patch = tone(color, i % 2 == 0 ? 1.09 : 0.91);
+            slab(px, z + 2, px + wide, z + 8 + i % 5, top + 0.02, patch);
+            slab(px + wide * 0.2, z, px + wide * 0.75, z + 12 + i % 5, top + 0.03, patch);
+        }
+        boolean grass = gr > r + 20 && gr > b + 15, sand = r > 170 && gr > 130 && b < gr - 30;
+        boolean wood = r > gr + 25 && gr > b + 10 && r <= 190, white = r > 210 && gr > 225 && b > 235;
+        for (int i = 0; i < (int) (170 * big); i++) {
+            double z = z0 + ((i * 0.4142135 + 0.3) % 1) * (z1 - z0 - 5);
+            double[] at = span.apply(z);
+            double px = at[0] + ((i * 0.3247179 + 0.1) % 1) * (at[1] - at[0] - 12);
+            if (grass) {
+                for (int k = 0; k < 3; k++) {
+                    solid(px + k * 2.2, top, z + k % 2, px + k * 2.2 + 1, top + 3 + (i + k) % 3, z + k % 2 + 1,
+                            tone(color, 1.15 + k * 0.1));
+                }
+                if (i % 23 == 0) solid(px, top, z + 3, px + 2.5, top + 3, z + 5.5, i % 2 == 0 ? 0xFFFFE860 : 0xFFF4F4F8);
+            } else if (sand) {
+                if (i % 2 == 0) slab(px, z, px + 11, z + 0.9, top + 0.06, tone(color, 0.86));
+                if (i % 2 == 0) slab(px + 1, z + 1, px + 10, z + 1.8, top + 0.07, tone(color, 1.12));
+                else if (i % 7 == 1) solid(px, top, z, px + 3, top + 1.8, z + 2.5, tone(color, 0.72));
+            } else if (wood) {
+                if (i % 2 == 0) slab(px, z, px + 14, z + 0.7, top + 0.06, tone(color, 0.75));
+                else slab(px, z, px + 1.4, z + 1.4, top + 0.07, tone(color, 0.55));
+            } else if (white) {
+                int glint = (int) (140 + 110 * Math.sin(now / 300.0 + i));
+                if (i % 3 == 0) slab(px, z, px + 1.4, z + 1.4, top + 0.06, Math.max(20, glint) << 24 | 0xFFFFFF);
+            } else if (i % 3 == 0) {
+                solid(px, top, z, px + 2 + i % 3, top + 1.2 + i % 2, z + 2 + i % 3, tone(color, 0.82)); // pebbles
+            } else if (i % 5 == 0) {
+                slab(px, z, px + 7, z + 0.7, top + 0.06, tone(color, 0.68)); // a crack
+                slab(px + 6, z, px + 6.8, z + 4, top + 0.07, tone(color, 0.68));
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- shapes
 
     private static void slab(double x0, double z0, double x1, double z1, double y, int c) {
@@ -60,17 +111,7 @@ final class Scenery {
         }
         if (deep < 2) return;
         double[] middle = span.apply((z0 + z1) / 2);
-        if (middle[1] - middle[0] < 180) return;
-        for (int i = 0; i < 150; i++) { // grain: flecks of sand, grass, wood or stone
-            double z = z0 + (i * 0.6180339 % 1) * (z1 - z0 - 3);
-            double[] at = span.apply(z);
-            double fx = at[0] + (i * 0.7548776 % 1) * (at[1] - at[0] - 6);
-            int r = color >> 16 & 255, gr = color >> 8 & 255, b = color & 255;
-            double light = i % 3 == 0 ? 1.18 : 0.82;
-            int fleck = 0xFF000000 | Math.min(255, (int) (r * light)) << 16
-                    | Math.min(255, (int) (gr * light)) << 8 | Math.min(255, (int) (b * light));
-            slab(fx, z, fx + 2 + i % 4, z + 1.6, top + 0.05, fleck);
-        }
+        if (middle[1] - middle[0] >= 180) texture(z0, z1, span, top, color);
     }
 
     /** A wobbly oval piece of ground. */
@@ -84,11 +125,15 @@ final class Scenery {
     }
 
     static void sea(int deep, int foam) {
-        slab(-460, -170, 460, 240, -18, deep);
-        for (int i = 0; i < 46; i++) {
-            double wx = ((i * 97 + now / 45.0) % 700) - 350, wz = (i * 53) % 320 - 140;
+        for (int k = 0; k < 10; k++) {
+            slab(-460, -170 + k * 41, 460, -129 + k * 41, -18, tone(deep, 0.72 + k * 0.06));
+        }
+        for (int i = 0; i < 110; i++) {
+            double wx = ((i * 97 + now / (35.0 + i % 4 * 12)) % 720) - 360, wz = (i * 53) % 330 - 145;
             double swell = Math.sin(now / 400.0 + i);
-            slab(wx, wz, wx + 16 + swell * 6, wz + 1.8, -17, foam);
+            slab(wx, wz + 2, wx + 20 + swell * 7, wz + 4.5, -17.4, tone(deep, 0.78));
+            slab(wx + 2, wz, wx + 14 + swell * 7, wz + 1.4, -17, i % 3 == 0 ? foam : 0x50FFFFFF);
+            if (i % 9 == 0 && swell > 0.6) slab(wx + 8, wz - 3, wx + 10, wz - 1, -16.8, 0xFFFFFFFF);
         }
     }
 
@@ -98,10 +143,12 @@ final class Scenery {
                     i % 2 == 0 ? 0xFF8A5A2E : 0xFF7A4C26);
         }
         double tx = px + lean * 18, sway = Math.sin(now / 700.0 + px) * 2;
-        for (int side = -1; side <= 1; side += 2) {
-            for (int i = 1; i <= 3; i++) {
-                s.box(tx + side * i * 9 + sway, tall + 3 - i * i, pz, 12, 4, 10, 0xFF2E9A48);
-                s.box(tx + sway, tall + 3 - i * i, pz + side * i * 7, 9, 4, 10, 0xFF38B057);
+        for (int f = 0; f < 8; f++) { // fronds that arch out and droop
+            double a = f * TAU / 8 + px;
+            for (int i = 1; i <= 7; i++) {
+                double far = i * 5.2, fx = tx + Math.cos(a) * far + sway * i / 7, fz = pz + Math.sin(a) * far * 0.8;
+                double fy = tall + 2 + i * 3.4 - i * i * 0.85, wide = 8.5 - Math.abs(i - 3) * 1.2;
+                s.box(fx, fy, fz, wide, 1.8, wide, (f + i) % 2 == 0 ? 0xFF2E9A48 : 0xFF3CB45A);
             }
         }
         s.box(tx - 4, tall - 4, pz + 4, 6, 6, 6, 0xFF6A4020);

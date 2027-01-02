@@ -22,18 +22,45 @@ final class Payments {
 
     private static final String NAME = "(?<name>\\.?[A-Za-z0-9_]{1,16})";
     private static final String AMOUNT = "\\$\\s?(?<amount>\\d[\\d,]*(?:\\.\\d+)?)\\s?(?<unit>[KMBTkmbt]?)";
-    // allows a rank such as [VIP] or [+] in front of the name
-    private static final String START = "^[^A-Za-z0-9_<:]*?(?:\\[[^\\]\\[<>:]{1,16}\\][^A-Za-z0-9_<:]*?)?";
+    // Anything short, such as a rank, may come first. A ':' or '»' or '<' means a player is talking,
+    // so a fake line typed in chat is ignored.
+    private static final String START = "^(?:[^:»›<>]{0,24}?(?<![A-Za-z0-9_.]))?";
     private static final String END = "(?![A-Za-z0-9,]).*$";
-    // Whole-line matches only, so a player typing a fake line in chat is ignored.
-    private static final Pattern GOT = Pattern.compile(START + NAME + " paid you " + AMOUNT + END);
-    private static final Pattern GOT_BY = Pattern.compile(START + "You were paid " + AMOUNT + " by " + NAME + END);
-    private static final Pattern SENT = Pattern.compile(START + "You paid " + NAME + " " + AMOUNT
-            + "(?: \\(\\+\\$\\s?(?<tax>[\\d.,]+)\\s?(?<taxunit>[KMBTkmbt]?) tax\\))?" + END);
+
+    private static Pattern line(String middle) {
+        return Pattern.compile(START + middle + END, Pattern.CASE_INSENSITIVE);
+    }
+
+    // the different ways a server can say you were paid, or that you paid
+    private static final Pattern[] GOT = {
+            line(NAME + " (?:has )?(?:paid|sent) you " + AMOUNT),
+            line("You (?:were|have been) paid " + AMOUNT + " (?:by|from) " + NAME),
+            line("You(?: have|'ve)? received " + AMOUNT + " from " + NAME),
+            line("Payment received:? " + AMOUNT + " from " + NAME)};
+    private static final String TAX = "(?: \\(\\+\\$\\s?(?<tax>[\\d.,]+)\\s?(?<taxunit>[KMBTkmbt]?) tax\\))?";
+    private static final Pattern[] SENT = {
+            line("You (?:have )?(?:paid|sent) " + NAME + " " + AMOUNT + TAX),
+            line("You (?:have )?(?:paid|sent) " + AMOUNT + " to " + NAME + TAX)};
 
     // auction house (and shop) buys, and someone buying your listing
-    private static final Pattern BOUGHT = Pattern.compile(START + "You bought .+? for " + AMOUNT + END);
-    private static final Pattern SOLD = Pattern.compile(START + NAME + " bought your .+? for " + AMOUNT + END);
+    private static final Pattern BOUGHT = line("You bought .+? for " + AMOUNT);
+    private static final Pattern SOLD = line(NAME + " bought your .+? for " + AMOUNT);
+
+    private static final String SMALL = "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡʏᴢ", PLAIN = "abcdefghijklmnopqrstuvwyz";
+
+    /** Colour codes, icons and small capital letters taken out, so the words can be read. */
+    static String plain(String message) {
+        String text = message.replaceAll("§.", "").replace('\u00a0', ' ').replace('\uff04', '$');
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            int small = SMALL.indexOf(c);
+            if (small >= 0) out.append(PLAIN.charAt(small));
+            else if (c >= '\ue000' && c <= '\uf8ff' || c >= '\u200b' && c <= '\u200f') out.append(' ');
+            else out.append(c);
+        }
+        return out.toString().replaceAll("\\s+", " ").trim();
+    }
 
     record Event(double amount, long time) {}
 
@@ -69,39 +96,53 @@ final class Payments {
     /** The latest messages with a $ in them, for /profit debug. */
     final Deque<String> recent = new ArrayDeque<>();
 
-    void read(String message) {
-        String text = message.replaceAll("§.", "").replace('\u00a0', ' ').replaceAll("\\s+", " ").trim();
+    private String lastSeen = "";
+    private long lastAt;
+    private boolean lastBar;
+
+    /** actionBar: the message was shown above the hotbar. The same payment can show there and in chat. */
+    void read(String message, boolean actionBar) {
+        String text = plain(message);
         if (text.contains("$")) {
             recent.addLast(text);
             if (recent.size() > 5) recent.removeFirst();
         }
-        Matcher m = GOT.matcher(text);
-        if (!m.find()) m = GOT_BY.matcher(text);
-        if (m.find()) {
-            record(m.group("name"), value(m.group("amount"), m.group("unit")));
+        long now = System.currentTimeMillis();
+        if (text.equals(lastSeen) && actionBar != lastBar && now - lastAt < 2000) return;
+        if (actionBar && text.equals(lastSeen) && now - lastAt < 5000) return; // the bar is resent while it shows
+
+        double amount;
+        String name;
+        Matcher m = first(GOT, text);
+        if (m != null) {
+            name = m.group("name");
+            amount = value(m.group("amount"), m.group("unit"));
+        } else if ((m = BOUGHT.matcher(text)).find()) {
+            name = "";
+            amount = -value(m.group("amount"), m.group("unit"));
+        } else if ((m = SOLD.matcher(text)).find()) {
+            name = "";
+            amount = value(m.group("amount"), m.group("unit"));
+        } else if ((m = first(SENT, text)) != null) {
+            name = m.group("name");
+            amount = value(m.group("amount"), m.group("unit"));
+            if (m.group("tax") != null) amount += value(m.group("tax"), m.group("taxunit"));
+            amount = -amount;
+        } else {
             return;
         }
-        m = BOUGHT.matcher(text);
-        if (m.find()) {
-            record("", -value(m.group("amount"), m.group("unit")));
-            return;
-        }
-        m = SOLD.matcher(text);
-        if (m.find()) {
-            record("", value(m.group("amount"), m.group("unit")));
-            return;
-        }
-        m = SENT.matcher(text);
-        if (m.find()) {
-            double total = value(m.group("amount"), m.group("unit"));
-            if (m.group("tax") != null) total += value(m.group("tax"), m.group("taxunit"));
-            record(m.group("name"), -total);
-        }
+        lastSeen = text;
+        lastAt = now;
+        lastBar = actionBar;
+        record(name, amount);
     }
 
-    /** A change seen on the sidebar that no chat message explained. Counts to profit, no pop-up. */
-    void adjust(double amount) {
-        save("", amount);
+    private static Matcher first(Pattern[] patterns, String text) {
+        for (Pattern p : patterns) {
+            Matcher m = p.matcher(text);
+            if (m.find()) return m;
+        }
+        return null;
     }
 
     /** Everyone, biggest gain first. */

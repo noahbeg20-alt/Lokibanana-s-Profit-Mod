@@ -30,7 +30,7 @@ final class ValueScreen extends Screen {
     protected void init() {
         String value = box == null ? start : box.getValue();
         box = new EditBox(font, width / 2 - 70, height / 2 - 10, 140, 18, getTitle());
-        box.setMaxLength(20);
+        box.setMaxLength(48);
         box.setValue(value);
         addRenderableWidget(box);
         setInitialFocus(box);

@@ -11,11 +11,12 @@ final class Arena {
     // in the same order as Games.NAMES: how long each game lasts, and how many it shows at once
     static final int[] SECONDS = {20, 22, 20, 35, 35, 24, 30, 35, 28, 26, 35, 35,
             32, 32, 40, 24, 38, 36, 34, 36, 34, 30, 38, 26,
-            35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35};
-    static final int[] CAPS = {32, 48, 48, 14, 60, 48, 12, 30, 36, 48, 60, 60, 60, 60, 60, 12,
-            60, 60, 60, 60, 60, 60, 12, 24, 60, 60, 60, 60, 60, 60, 60, 60,
-            60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60,
-            60, 60};
+            35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35,
+            40, 40, 40};
+    static final int[] CAPS = new int[SECONDS.length];
+    static {
+        java.util.Arrays.fill(CAPS, 60); // so a test with 50 shows all 50
+    }
     static final int[] COLORS = {0xFF8B5CF6, 0xFFEF4444, 0xFFF59E0B, 0xFF10B981,
             0xFF3B82F6, 0xFFEC4899, 0xFF14B8A6, 0xFFF97316};
     static final double TAU = Math.PI * 2;
@@ -67,6 +68,7 @@ final class Arena {
             case 15 -> ArenaTricks.plinko();
             case 22 -> ArenaTricks.climb();
             case 23 -> ArenaTricks.cards();
+            case 50, 51, 52 -> ArenaTricks.boss(game - ArenaTricks.BOSS);
             default -> ArenaSurvival.survival();
         }
         // anyone injured whose name isn't showing gets it now, so the warning sign is always there

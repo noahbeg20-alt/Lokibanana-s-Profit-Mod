@@ -9,6 +9,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.multiplayer.ServerData;
@@ -33,25 +34,36 @@ public class DonutProfit implements ClientModInitializer {
     private static int lineEvents = -1;
 
     /**
-     * What the graph shows: the balance straight after each payment, so it only moves when you pay or get
-     * paid. With no payments yet it is flat.
+     * What the graph shows: one step for each payment, exactly as big as the payment, so it only moves
+     * when you pay or get paid. With no payments yet it is flat.
      */
     static List<History.Point> graphPoints(Minecraft mc) {
         History h = history(mc);
         if (h.points.isEmpty()) return h.points;
         List<Payments.Event> events = payments(mc).events;
         if (events.size() == lineEvents) return line;
-        List<History.Point> out = new java.util.ArrayList<>();
-        int at = 0;
-        for (Payments.Event e : events) {
-            while (at < h.points.size() && h.points.get(at).time() < e.time()) at++;
-            if (at < h.points.size() && h.points.get(at).time() - e.time() < 2000) {
-                // start from the balance before the first payment, so that one shows as a step too
-                if (out.isEmpty() && at > 0) out.add(h.points.get(at - 1));
-                out.add(h.points.get(at));
+        List<History.Point> out = new ArrayList<>();
+        if (events.isEmpty()) {
+            out.add(h.points.get(h.points.size() - 1));
+        } else {
+            // the height comes from your balance at the latest payment; the steps come from the payments
+            Payments.Event latest = events.get(events.size() - 1);
+            double then = h.points.get(h.points.size() - 1).money();
+            for (History.Point p : h.points) {
+                if (p.time() >= latest.time()) {
+                    then = p.money();
+                    break;
+                }
+            }
+            double total = 0;
+            for (Payments.Event e : events) total += e.amount();
+            double level = then - total;
+            out.add(new History.Point(events.get(0).time() - 1, level));
+            for (Payments.Event e : events) {
+                level += e.amount();
+                out.add(new History.Point(e.time(), level));
             }
         }
-        if (out.isEmpty()) out.add(h.points.get(h.points.size() - 1));
         lineEvents = events.size();
         line = out;
         return out;
@@ -66,7 +78,6 @@ public class DonutProfit implements ClientModInitializer {
         return payments(Minecraft.getInstance()).since(sessionTime);
     }
     private static Double candidate;
-    private static final Balance balance = new Balance();
     private static int stableTicks;
     private static boolean openGraph;
 
@@ -120,6 +131,7 @@ public class DonutProfit implements ClientModInitializer {
 
         ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
             if (!overlay) onMessage(message.getString());
+            else if (onDonut(Minecraft.getInstance())) payments(Minecraft.getInstance()).read(message.getString(), true);
             return true;
         });
         ClientReceiveMessageEvents.CHAT.register((message, signed, sender, params, time) ->
@@ -169,13 +181,12 @@ public class DonutProfit implements ClientModInitializer {
 
     private static void onMessage(String text) {
         Minecraft mc = Minecraft.getInstance();
-        if (onDonut(mc)) payments(mc).read(text);
+        if (onDonut(mc)) payments(mc).read(text, false);
         AuctionHost.chat(text);
     }
 
     /** A payment moves the graph straight away, without waiting for the sidebar. */
     static void paymentMoved(double amount) {
-        balance.counted(amount);
         if (current == null) return;
         current = Math.max(0, current + amount);
         history(Minecraft.getInstance()).add(current);
@@ -195,7 +206,6 @@ public class DonutProfit implements ClientModInitializer {
         if (mc.level == null || !onDonut(mc)) {
             candidate = null;
             stableTicks = 0;
-            balance.forget();
             return;
         }
         Double money = Money.find(sidebar(mc));
@@ -208,9 +218,7 @@ public class DonutProfit implements ClientModInitializer {
         // Wait 2 seconds so a half-loaded scoreboard isn't recorded.
         if (++stableTicks != 40) return;
         current = money;
-        double missed = balance.seen(money);
-        if (missed != 0) payments(mc).adjust(missed);
-                History h = history(mc);
+        History h = history(mc);
         if (h.points.isEmpty() || h.points.get(h.points.size() - 1).money() != money) h.add(money);
     }
 
@@ -257,6 +265,21 @@ public class DonutProfit implements ClientModInitializer {
         if (!(mc.screen instanceof HudScreen)) drawCard(g, mc); // the move screen draws its own
     }
 
+    private static final Identifier GLOW_SHEET =
+            Identifier.fromNamespaceAndPath("donutprofit", "textures/gui/skins.png");
+
+    /** A soft round light, kept in a spare corner of the skins sheet, stretched round the card's edge. */
+    private static void glow(GuiGraphics g, int w, int h, int r, int color) {
+        int[] xs = {4 - r, 4, w - 4, w - 4 + r}, ys = {4 - r, 4, h - 4, h - 4 + r};
+        int[] us = {0, 64, 65}, sizes = {64, 1, 63};
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) {
+                g.blit(RenderPipelines.GUI_TEXTURED, GLOW_SHEET, xs[i], ys[j], 1024 + us[i], 1728 + us[j],
+                        xs[i + 1] - xs[i], ys[j + 1] - ys[j], sizes[i], sizes[j], 2048, 1872, color);
+            }
+        }
+    }
+
     /** A card that flips every 2 seconds between win streak and session profit. */
     static void drawCard(GuiGraphics g, Minecraft mc) {
         int w = baseWidth(mc), h = 54;
@@ -280,11 +303,8 @@ public class DonutProfit implements ClientModInitializer {
         // a soft light behind the card that breathes: green while you're up, red while you're down
         int light = streakSide ? StreakCard.color() : (sessionProfit() < 0 ? Ui.RED : Ui.GREEN) & 0xFFFFFF;
         double breathe = 0.8 + 0.2 * Math.sin(time / 450.0);
-        for (int i = 0; i < 5; i++) { // five plain rings: this is drawn every frame, so it must be cheap
-            double fade = (5 - i) / 5.0;
-            int alpha = (int) (130 * fade * fade * breathe);
-            Ui.ring(g, -i * 2 - 2, -i * 2 - 2, w + i * 4 + 4, h + i * 4 + 4, 5 + i * 2, alpha << 24 | light);
-        }
+        glow(g, w, h, 30, (int) (150 * breathe) << 24 | light); // wide and soft
+        glow(g, w, h, 13, (int) (215 * breathe) << 24 | light); // tight and bright
         Ui.round(g, 0, 0, w, h, 0xB0101214);
         Ui.outline(g, 0, 0, w, h, 0xC0000000 | light);
         for (int i = 0; i < (streakSide && StreakCard.plain() ? 0 : 15); i++) { // falling lines

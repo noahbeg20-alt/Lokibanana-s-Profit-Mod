@@ -144,14 +144,29 @@ final class Ui {
         return count < 2 ? x + w - 1 : x + (int) Math.round(i * (w - 1.0) / (count - 1));
     }
 
-    /** Height of a value, leaving a little room above and below the line. */
-    static int graphY(List<History.Point> p, double value, int y, int h) {
+    /**
+     * The amounts the graph runs between. It always covers at least 2% of the balance, so that a small
+     * payment on a big balance is a small step and not a cliff from the top of the graph to the bottom.
+     */
+    static double[] range(List<History.Point> p) {
         double min = p.get(0).money(), max = min;
         for (History.Point q : p) {
             min = Math.min(min, q.money());
             max = Math.max(max, q.money());
         }
-        if (max == min) { max += 1; min -= 1; }
+        double least = Math.max(2, Math.abs(max) * 0.02);
+        if (max - min < least) {
+            double mid = (max + min) / 2;
+            min = Math.max(0, mid - least / 2);
+            max = min + least;
+        }
+        return new double[]{min, max};
+    }
+
+    /** Height of a value, leaving a little room above and below the line. */
+    static int graphY(List<History.Point> p, double value, int y, int h) {
+        double[] range = range(p);
+        double min = range[0], max = range[1];
         double pad = (max - min) * 0.12;
         return y + h - 1 - (int) Math.round((value - min + pad) / (max - min + pad * 2) * (h - 1));
     }
@@ -170,12 +185,8 @@ final class Ui {
         g.pose().pushMatrix();
         g.pose().translate(x, y);
         g.pose().scale(1F / k, 1F / k);
-        double min = p.get(0).money(), max = min;
-        for (History.Point q : p) {
-            min = Math.min(min, q.money());
-            max = Math.max(max, q.money());
-        }
-        if (max == min) { max += 1; min -= 1; }
+        double[] range = range(p);
+        double min = range[0], max = range[1];
         double pad = (max - min) * 0.12, low = min - pad, span = max - min + pad * 2;
         // each change is quick, slightly slanted rather than a square corner: this is how wide one is, in entries
         double bend = Math.min(0.8, 3 * k * n / Math.max(1, pw - 1));

@@ -11,10 +11,14 @@ import java.util.Random;
 
 /** The pages under the Style tab. */
 final class StylePages {
-    static final String[] TABS = {"Looks", "Theme", "Sky", "Chat", "Friends", "Screen", "Edit HUD"};
-    static final String[] THEMES = {"Purple", "Blue", "Red", "Green", "Gold", "Pink", "Cyan", "Orange"};
+    static final String[] TABS = {"Looks", "Theme", "Sky", "Chat", "Effects", "Edit HUD", "Screens"};
+    static final String[] THEMES = {"Purple", "Blue", "Red", "Green", "Gold", "Pink",
+            "Cyan", "Orange", "Lime", "Teal", "Sky", "Indigo", "Magenta", "Rose", "Crimson", "Navy", "Mint", "Violet",
+            "Coral", "Amber", "Brown", "Slate", "Black", "Rainbow"};
     private static final int[] THEME_COLORS = {0x8B5CF6, 0x3B82F6, 0xEF4444, 0x10B981,
-            0xD9A406, 0xEC4899, 0x06B6D4, 0xF97316};
+            0xD9A406, 0xEC4899, 0x06B6D4, 0xF97316,
+            0x65A30D, 0x0D9488, 0x0EA5E9, 0x4F46E5, 0xC026D3, 0xF43F5E, 0x9F1239, 0x1E3A8A, 0x2BB98A, 0xA78BFA,
+            0xFB7185, 0xF59E0B, 0x8B5A2B, 0x64748B, 0x17171F, 0x8B5CF6};
     static final String[] SPEEDS = {"x0.5", "x1", "x2", "x4"};
     static final String[] TINTS = {"Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple", "Pink"};
     static final int[] TINT_COLORS = {0xFF3333, 0xFF8A1E, 0xFFE030, 0x33DD55, 0x22DDEE, 0x3366FF,
@@ -30,6 +34,9 @@ final class StylePages {
 
     static void theme() {
         int rgb = THEME_COLORS[Settings.theme];
+        if (Settings.theme == THEMES.length - 1) { // Rainbow drifts through every colour
+            rgb = java.awt.Color.HSBtoRGB(System.currentTimeMillis() % 6000 / 6000F, 0.7F, 0.85F) & 0xFFFFFF;
+        }
         Ui.PURPLE = 0xE0000000 | rgb;
         Ui.PURPLE_HOVER = 0x90000000 | rgb;
     }
@@ -43,8 +50,8 @@ final class StylePages {
                 else if (endSide) endSkies(m, g, x, y, w);
                 else sky(m, g, x, y, w);
             }
-            case 4 -> friends(m, g, x, y, w);
-            case 5 -> screen(m, g, x, y, w);
+            case 4 -> screen(m, g, x, y, w);
+            case 6 -> screens(m, g, x, y, w);
             default -> editHud(m, g, x, y, w);
         }
     }
@@ -76,11 +83,13 @@ final class StylePages {
 
     private static void themes(MenuScreen m, GuiGraphics g, int x, int y, int w) {
         g.drawString(font(), "Menu colour", x, y + 2, Ui.TEXT);
-        int col = (w - 12) / 4;
+        int col = (w - 20) / 6;
         for (int i = 0; i < THEMES.length; i++) {
             int choice = i;
             int rgb = 0xFF000000 | THEME_COLORS[i];
-            card(m, g, x + (i % 4) * (col + 4), y + 16 + (i / 4) * 24, col, 20, THEMES[i], rgb, rgb,
+            int low = i == THEMES.length - 1 ? 0xFF22DDEE : rgb;
+            card(m, g, x + (i % 6) * (col + 4), y + 16 + (i / 6) * 24, col, 20, THEMES[i],
+                    i == THEMES.length - 1 ? 0xFFEC4899 : rgb, low,
                     Settings.theme == i, () -> {
                         Settings.theme = choice;
                         theme();
@@ -144,47 +153,6 @@ final class StylePages {
         active(m, g, x + grid + 4, y, side, 140);
     }
 
-    private static void friends(MenuScreen m, GuiGraphics g, int x, int y, int w) {
-        List<String> friends = Settings.friendList();
-        m.button(g, x, y, w / 2 - 2, "Add Friend", false, () -> m.ask("Add a friend", "Their IGN", "", t -> {
-            if (!t.matches("\\.?[A-Za-z0-9_]{1,16}")) return false;
-            List<String> list = Settings.friendList();
-            if (list.size() < 16 && list.stream().noneMatch(t::equalsIgnoreCase)) {
-                list.add(t);
-                Settings.friends = String.join(",", list);
-            }
-            return true;
-        }));
-        m.button(g, x + w / 2 + 2, y, w / 2 - 2, "Chat Colour: #" + String.format("%06X", Settings.friendColor),
-                false, () -> m.ask("Friend colour", "A hex colour, e.g. #FFD23F",
-                        String.format("#%06X", Settings.friendColor), t -> {
-                            String digits = t.replace("#", "");
-                            if (!digits.matches("[0-9a-fA-F]{6}")) return false;
-                            Settings.friendColor = Integer.parseInt(digits, 16);
-                            return true;
-                        }));
-        if (friends.isEmpty()) {
-            g.drawString(font(), "No friends added yet.", x, y + 22, Ui.DIM);
-            return;
-        }
-        var connection = Minecraft.getInstance().getConnection();
-        int col = (w - 4) / 2;
-        for (int i = 0; i < friends.size(); i++) {
-            String name = friends.get(i);
-            int bx = x + (i % 2) * (col + 4), by = y + 18 + (i / 2) * 18;
-            boolean online = connection != null && connection.getPlayerInfo(name) != null;
-            Ui.round(g, bx, by, col, 16, Ui.CARD);
-            Ui.round(g, bx + 5, by + 5, 6, 6, online ? Ui.GREEN : 0xFF666666);
-            g.drawString(font(), name, bx + 16, by + 4, 0xFF000000 | Settings.friendColor);
-            m.button(g, bx + col - 18, by + 1, 16, "x", false, () -> {
-                List<String> list = Settings.friendList();
-                list.remove(name);
-                Settings.friends = String.join(",", list);
-                Settings.save();
-            });
-        }
-    }
-
     private static void screen(MenuScreen m, GuiGraphics g, int x, int y, int w) {
         int side = 92, grid = w - side - 4, col = (grid - 9) / 4;
         tints(m, g, x, y, col, "Screen tint", Settings.tint, v -> Settings.tint = v);
@@ -198,6 +166,58 @@ final class StylePages {
             Settings.save();
         });
         active(m, g, x + grid + 4, y, side, 140);
+    }
+
+    /** Starting soon, be right back and friends. The menu shows the picture behind itself while this is open. */
+    private static void screens(MenuScreen m, GuiGraphics g, int x, int y, int w) {
+        m.button(g, x, y, w, "SHOW THE SCREEN", true, () -> Minecraft.getInstance().setScreen(new AfkScreen(m)));
+        g.drawString(font(), "WHAT IT SAYS", x, y + 18, Ui.TEXT);
+        choices(m, g, x, y + 28, w, AfkScreen.SAYS, Settings.screenSays, v -> {
+            Settings.screenSays = v;
+            Settings.screenTitle = Settings.screenLine = ""; // back to that screen's own words
+        });
+        words(m, g, x, y + 46, w, "Own title", Settings.screenTitle, "e.g. GIVEAWAY AT 8", v -> Settings.screenTitle = v);
+        words(m, g, x, y + 62, w, "Under it", Settings.screenLine, "e.g. Back in a moment!", v -> Settings.screenLine = v);
+        g.drawString(font(), "THE SCENE BEHIND IT", x, y + 80, Ui.TEXT);
+        choices(m, g, x, y + 90, w, AfkScreen.SCENES, Settings.screenScene, v -> Settings.screenScene = v);
+        choices(m, g, x, y + 108, w, AfkScreen.POSES, Settings.screenPose, v -> Settings.screenPose = v);
+        int third = (w - 8) / 3;
+        m.button(g, x, y + 126, third, "Dance: " + onOff(Settings.screenDance), Settings.screenDance, () -> {
+            Settings.screenDance = !Settings.screenDance;
+            Settings.save();
+        });
+        m.button(g, x + third + 4, y + 126, third, "Title: " + AfkScreen.COLOR_NAMES[Settings.screenColor], false, () -> {
+            Settings.screenColor = (Settings.screenColor + 1) % AfkScreen.COLORS.length;
+            Settings.save();
+        });
+        g.fill(x + third + 8, y + 129, x + third + 16, y + 137, AfkScreen.COLORS[Settings.screenColor]);
+        m.button(g, x + (third + 4) * 2, y + 126, third, "Timer: " + Values.time(Settings.afkSeconds), false,
+                () -> m.ask("Screen timer", "e.g. 30s, 5m, 1h", Values.time(Settings.afkSeconds), t -> {
+                    Integer v = Values.seconds(t);
+                    if (v != null) Settings.afkSeconds = Math.clamp(v, 10, 86400);
+                    return v != null;
+                }));
+    }
+
+    private static void choices(MenuScreen m, GuiGraphics g, int x, int y, int w, String[] names, int now,
+                                java.util.function.IntConsumer set) {
+        int each = (w - 4 * (names.length - 1)) / names.length;
+        for (int i = 0; i < names.length; i++) {
+            int choice = i;
+            m.button(g, x + i * (each + 4), y, each, names[i], now == i, () -> {
+                set.accept(choice);
+                Settings.save();
+            });
+        }
+    }
+
+    private static void words(MenuScreen m, GuiGraphics g, int x, int y, int w, String label, String now, String help,
+                              java.util.function.Consumer<String> set) {
+        String shown = now.isBlank() ? label : label + ": " + font().plainSubstrByWidth(now, w - 90);
+        m.button(g, x, y, w, shown, false, () -> m.ask(label, help, now, t -> {
+            set.accept(t.trim());
+            return true;
+        }));
     }
 
     private static void tints(MenuScreen m, GuiGraphics g, int x, int y, int col, String title, int now,

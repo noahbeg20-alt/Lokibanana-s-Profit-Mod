@@ -2,6 +2,9 @@ package me.donutprofit;
 
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
+import org.joml.Matrix3x2f;
+import net.minecraft.client.renderer.RenderPipelines;
+import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -33,6 +36,15 @@ final class AuctionHost {
 
     // rules
     static boolean fromChat = true, fromPay = false, fromStream = false, test = false;
+    static final List<String> favs = new ArrayList<>(); // items kept on the top row
+
+    static void favourite(String id) {
+        load();
+        if (id.isEmpty()) return;
+        if (!favs.remove(id)) favs.add(id);
+        while (favs.size() > 12) favs.remove(0); // one row's worth
+        save();
+    }
     static String word = "bid";
     static double increment = 0;
     static int antiSnipe = 10;
@@ -342,14 +354,154 @@ final class AuctionHost {
 
     /** The item itself, large, turning and floating in front of you. */
     private static void drawItem(GuiGraphics g, ItemStack stack, long now) {
+        if (stack.isEmpty()) return;
         int[] b = itemBox(g.guiWidth(), g.guiHeight());
+        float mid = b[0] + b[2] / 2F, high = b[1] + b[3] / 2F + (float) Math.sin(now / 450.0) * 4;
+        Model model = MODELS.computeIfAbsent(BuiltInRegistries.ITEM.getKey(stack.getItem()), AuctionHost::load);
+        if (model.sides() != null) {
+            solid(g, model, mid, high, b[2] / 16F, spin ? now / 900.0 % (Math.PI * 2) : 0.65);
+            return;
+        }
+        // chests, heads and the like have no plain picture to build from, so they stay as the icon
         float size = b[2] / 16F * 0.85F;
         float turn = spin ? (float) Math.cos(now / 700.0) : 1;
         if (Math.abs(turn) < 0.08F) turn = turn < 0 ? -0.08F : 0.08F;
         g.pose().pushMatrix();
-        g.pose().translate(b[0] + b[2] / 2F, b[1] + b[3] / 2F + (float) Math.sin(now / 450.0) * 4);
+        g.pose().translate(mid, high);
         g.pose().scale(size * Math.abs(turn), size);
         g.renderItem(stack, -8, -8);
+        g.pose().popMatrix();
+    }
+
+    /**
+     * What an item is built from. A cube has a side and a top picture; anything else is its own picture
+     * made thick, using the pixels (wide across) to colour the edges. sides is null if there is no picture.
+     */
+    private record Model(Identifier sides, Identifier top, int wide, int sidesTall, int topTall, boolean cube,
+                         int tint, int[] pixels) {}
+
+    private static final Map<Identifier, Model> MODELS = new HashMap<>();
+    private static final Model NONE = new Model(null, null, 0, 0, 0, false, 0, null);
+
+    private static Model load(Identifier item) {
+        String name = switch (item.getPath()) {
+            case "enchanted_golden_apple" -> "golden_apple";
+            case "compass" -> "compass_16";
+            case "recovery_compass" -> "recovery_compass_16";
+            case "clock" -> "clock_00";
+            case "crossbow" -> "crossbow_standby";
+            default -> item.getPath();
+        };
+        Model flat = picture(item.getNamespace(), "item/" + name);
+        if (flat != null) return flat;
+        String block = name.endsWith("_wood") ? name.substring(0, name.length() - 5) + "_log" : name;
+        Model side = picture(item.getNamespace(), "block/" + block + "_side");
+        if (side == null) side = picture(item.getNamespace(), "block/" + block);
+        if (side == null) side = picture(item.getNamespace(), "block/" + block + "_front");
+        if (side == null) return NONE;
+        int solid = 0;
+        for (int pixel : side.pixels()) if (pixel >>> 24 >= 128) solid++;
+        // saplings, torches and other see-through things look right as a thick picture, not a box
+        if (solid < side.pixels().length * 0.7 && !name.endsWith("glass")) return side;
+        Model top = picture(item.getNamespace(), "block/" + block + "_top");
+        if (top == null || name.endsWith("_wood")) top = side;
+        // these are grey in the game files and coloured as they're drawn
+        int tint = name.endsWith("_leaves") ? 0x59AE30 : name.equals("grass_block") ? 0x7CBD6B : 0xFFFFFF;
+        return new Model(side.sides(), top.sides(), side.wide(), side.sidesTall(), top.sidesTall(), true, tint,
+                side.pixels());
+    }
+
+    private static Model picture(String space, String path) {
+        Identifier id = Identifier.fromNamespaceAndPath(space, "textures/" + path + ".png");
+        var found = Minecraft.getInstance().getResourceManager().getResource(id);
+        if (found.isEmpty()) return null;
+        try (var in = found.get().open(); NativeImage image = NativeImage.read(in)) {
+            int wide = image.getWidth(), tall = image.getHeight();
+            int[] pixels = new int[wide * wide];
+            for (int y = 0; y < wide && y < tall; y++) { // animated pictures: just the first frame
+                for (int x = 0; x < wide; x++) pixels[y * wide + x] = image.getPixel(x, y);
+            }
+            return new Model(id, id, wide, tall, tall, false, 0xFFFFFF, pixels);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /** One flat side: three corners as seen from outside (top left, top right, bottom left) and its facing. */
+    private record Face(double[] a, double[] b, double[] c, double[] facing, int color, Identifier texture,
+                        int tall, boolean mirrored) {}
+
+    private static final double TILT = 0.42; // looking down on it a little
+
+    private static void solid(GuiGraphics g, Model m, float mid, float high, float scale, double turn) {
+        List<Face> faces = new ArrayList<>(), caps = new ArrayList<>();
+        if (m.cube()) {
+            double h = 5.4;
+            int w = m.wide();
+            int topColor = m.tint();
+            int sideColor = m.tint() == 0x7CBD6B ? 0xFFFFFF : m.tint(); // grass is only green on top
+            caps.add(new Face(at(-h, h, h), at(h, h, h), at(-h, -h, h), at(0, 0, 1), sideColor, m.sides(), m.sidesTall(), false));
+            caps.add(new Face(at(h, h, h), at(h, h, -h), at(h, -h, h), at(1, 0, 0), sideColor, m.sides(), m.sidesTall(), false));
+            caps.add(new Face(at(h, h, -h), at(-h, h, -h), at(h, -h, -h), at(0, 0, -1), sideColor, m.sides(), m.sidesTall(), false));
+            caps.add(new Face(at(-h, h, -h), at(-h, h, h), at(-h, -h, -h), at(-1, 0, 0), sideColor, m.sides(), m.sidesTall(), false));
+            caps.add(new Face(at(-h, h, -h), at(h, h, -h), at(-h, h, h), at(0, 1, 0), topColor, m.top(), m.topTall(), false));
+        } else {
+            double half = 7, thick = 0.85;
+            int w = m.wide(), step = Math.max(1, w / 32);
+            for (int py = 0; py < w; py += step) {
+                for (int px = 0; px < w; px += step) {
+                    if (!solidAt(m, px, py)) continue;
+                    double x0 = -half + px * 2 * half / w, x1 = -half + (px + step) * 2 * half / w;
+                    double y1 = half - py * 2 * half / w, y0 = half - (py + step) * 2 * half / w;
+                    int c = m.pixels()[py * w + px] & 0xFFFFFF;
+                    if (!solidAt(m, px - step, py)) faces.add(new Face(at(x0, y1, -thick), at(x0, y1, thick), at(x0, y0, -thick), at(-1, 0, 0), c, null, 0, false));
+                    if (!solidAt(m, px + step, py)) faces.add(new Face(at(x1, y1, thick), at(x1, y1, -thick), at(x1, y0, thick), at(1, 0, 0), c, null, 0, false));
+                    if (!solidAt(m, px, py - step)) faces.add(new Face(at(x0, y1, -thick), at(x1, y1, -thick), at(x0, y1, thick), at(0, 1, 0), c, null, 0, false));
+                    if (!solidAt(m, px, py + step)) faces.add(new Face(at(x0, y0, thick), at(x1, y0, thick), at(x0, y0, -thick), at(0, -1, 0), c, null, 0, false));
+                }
+            }
+            caps.add(new Face(at(-half, half, thick), at(half, half, thick), at(-half, -half, thick), at(0, 0, 1), 0xFFFFFF, m.sides(), m.sidesTall(), false));
+            caps.add(new Face(at(half, half, -thick), at(-half, half, -thick), at(half, -half, -thick), at(0, 0, -1), 0xFFFFFF, m.sides(), m.sidesTall(), true));
+        }
+        // the edges go far ones first; the big front or back goes over them
+        faces.sort(Comparator.comparingDouble(f -> turned(f.a(), turn)[2] + turned(f.b(), turn)[2] + turned(f.c(), turn)[2]));
+        faces.addAll(caps);
+        for (Face f : faces) face(g, m, f, mid, high, scale, turn);
+    }
+
+    private static boolean solidAt(Model m, int x, int y) {
+        return x >= 0 && y >= 0 && x < m.wide() && y < m.wide() && m.pixels()[y * m.wide() + x] >>> 24 >= 128;
+    }
+
+    private static double[] at(double x, double y, double z) {
+        return new double[]{x, y, z};
+    }
+
+    /** A point spun round and tipped towards you: {across, up, nearness}. */
+    private static double[] turned(double[] p, double turn) {
+        double x = p[0] * Math.cos(turn) - p[2] * Math.sin(turn), z = p[0] * Math.sin(turn) + p[2] * Math.cos(turn);
+        return new double[]{x, p[1] * Math.cos(TILT) - z * Math.sin(TILT), p[1] * Math.sin(TILT) + z * Math.cos(TILT)};
+    }
+
+    private static void face(GuiGraphics g, Model m, Face f, float mid, float high, float scale, double turn) {
+        double[] a = turned(f.a(), turn), b = turned(f.b(), turn), c = turned(f.c(), turn);
+        double ux = (b[0] - a[0]) * scale, uy = (a[1] - b[1]) * scale;
+        double vx = (c[0] - a[0]) * scale, vy = (a[1] - c[1]) * scale;
+        if (ux * vy - uy * vx <= 0.01) return; // facing away
+        double[] n = turned(f.facing(), turn);
+        double light = Math.max(0.5, Math.min(1, 0.62 + 0.38 * (-0.35 * n[0] + 0.5 * n[1] + 0.8 * n[2])));
+        int color = 0xFF000000 | (int) ((f.color() >> 16 & 255) * light) << 16
+                | (int) ((f.color() >> 8 & 255) * light) << 8 | (int) ((f.color() & 255) * light);
+        int w = f.texture() == null ? 16 : m.wide();
+        g.pose().pushMatrix();
+        g.pose().mul(new Matrix3x2f((float) (ux / w), (float) (uy / w), (float) (vx / w), (float) (vy / w),
+                (float) (mid + a[0] * scale), (float) (high - a[1] * scale)));
+        if (f.texture() == null) {
+            g.fill(0, 0, w, w, color);
+        } else {
+            g.blit(RenderPipelines.GUI_TEXTURED, f.texture(), 0, 0, f.mirrored() ? w : 0, 0, w, w,
+                    f.mirrored() ? -w : w, w, w, f.tall(), color);
+        }
         g.pose().popMatrix();
     }
 
@@ -381,7 +533,7 @@ final class AuctionHost {
                 {"endSound", "" + endSound}, {"bidSound", "" + bidSound}, {"tickSound", "" + tickSound},
                 {"startSound", "" + startSound}, {"boxStyle", "" + boxStyle}, {"boxSize", "" + boxSize},
                 {"itemSize", "" + itemSize}, {"boxX", "" + boxX}, {"boxY", "" + boxY}, {"itemX", "" + itemX},
-                {"itemY", "" + itemY}, {"presets", String.join(";", presets)}};
+                {"itemY", "" + itemY}, {"presets", String.join(";", presets)}, {"favs", String.join(",", favs)}};
         for (String[] pair : all) p.setProperty(pair[0], pair[1]);
         StringBuilder sales = new StringBuilder();
         for (Sale s : history) {
@@ -411,8 +563,10 @@ final class AuctionHost {
             amount = Math.clamp(Integer.parseInt(p.getProperty("amount", "1")), 1, 100_000);
             seconds = Math.clamp(Integer.parseInt(p.getProperty("seconds", "60")), 5, 86400);
             minimum = Double.parseDouble(p.getProperty("minimum", "100000"));
-            fromChat = Boolean.parseBoolean(p.getProperty("fromChat", "true"));
-            fromPay = Boolean.parseBoolean(p.getProperty("fromPay", "false"));
+            fromChat = true; // the page that changed these has gone, so bids always come from chat
+            favs.clear();
+            for (String id : p.getProperty("favs", "").split(",")) if (!id.isEmpty()) favs.add(id);
+            fromPay = false; // payment bids needed the History page to pay losers back
             fromStream = Boolean.parseBoolean(p.getProperty("fromStream", "false"));
             word = p.getProperty("word", "bid");
             increment = Double.parseDouble(p.getProperty("increment", "0"));

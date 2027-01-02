@@ -77,6 +77,7 @@ final class Scene3D {
     private final double screenX, screenY;
     private double cosY, sinY, cosP, sinP, zoom, lookX, lookY, lookZ;
     private int figures; // players in this picture
+    private double lens; // how far back the eye is for true perspective; 0 keeps far things full size
     private final List<Item> items = new ArrayList<>();
     private final List<Item> shadows = new ArrayList<>(); // always under everything that is sorted
     private final List<Label> labels = new ArrayList<>();
@@ -100,6 +101,10 @@ final class Scene3D {
         lookZ = z;
     }
 
+    void lens(double distance) {
+        lens = distance;
+    }
+
     double zoom() {
         return zoom;
     }
@@ -111,7 +116,8 @@ final class Scene3D {
         z -= lookZ;
         double x1 = x * cosY - z * sinY, z1 = x * sinY + z * cosY;
         double up = y * cosP - z1 * sinP, near = y * sinP + z1 * cosP;
-        return new double[]{screenX + x1 * zoom, screenY - up * zoom, near};
+        double far = lens > 0 ? lens / Math.max(lens * 0.2, lens - near) : 1;
+        return new double[]{screenX + x1 * zoom * far, screenY - up * zoom * far, near};
     }
 
     /**
@@ -315,6 +321,91 @@ final class Scene3D {
         }));
     }
 
+    /**
+     * A player sitting down, their hips at the pose. knee is how far the shins hang (1.57 on a seat, 0 flat on
+     * the ground) and reach lifts the right hand: about 1 rests on a lap, 2.3 is at the mouth.
+     */
+    void sitting(String name, Pose p, double knee, double reach) {
+        PlayerSkin skin = Popups.skinOf(Minecraft.getInstance(), name);
+        Identifier t = skin.body().texturePath();
+        int arm = skin.model() == PlayerModelType.SLIM ? 3 : 4;
+        for (int side = -1; side <= 1; side += 2) {
+            int u = side < 0 ? 0 : 16, v = side < 0 ? 16 : 48;
+            double from = side < 0 ? -4 : 0, to = from + 4;
+            Pose thigh = p.turnX(-Math.PI / 2); // what hung down now points at you
+            items.add(new Item(depth(thigh, from + 2, -3, 0), () ->
+                    skinBox(thigh, from, -6, -2, to, 0, 2, t, u, v, 4, 4, 6, 0)));
+            Pose shin = p.move(0, 0, 6).turnX(knee - Math.PI / 2);
+            items.add(new Item(depth(shin, from + 2, -3, 0), () ->
+                    skinBox(shin, from, -6, -2, to, 0, 2, t, u, v, 4, 4, 6, 6)));
+            int hu = side < 0 ? 40 : 32, hv = side < 0 ? 16 : 48;
+            Pose hold = p.move(0, 10, 0).turnX(side < 0 ? -reach : -0.7).move(0, -10, 0);
+            double left = side < 0 ? -4 - arm : 4;
+            items.add(new Item(depth(hold, left + arm / 2.0, 5, 0), () ->
+                    skinBox(hold, left, 0, -2, left + arm, 12, 2, t, hu, hv, arm, 4, 12, 0)));
+        }
+        items.add(new Item(depth(p, 0, 6, 0), () -> skinBox(p, -4, 0, -2, 4, 12, 2, t, 16, 16, 8, 4, 12, 0)));
+        items.add(new Item(depth(p, 0, 16, 0), () -> {
+            skinBox(p, -4, 12, -4, 4, 20, 4, t, 0, 0, 8, 8, 8, 0);
+            skinBox(p, -4.4, 11.6, -4.4, 4.4, 20.4, 4.4, t, 32, 0, 8, 8, 8, 0);
+        }));
+    }
+
+    /** The Orange Justice dance: arms swinging across in front and behind, knees going in and out. */
+    void orangeJustice(String name, Pose p, double t) {
+        PlayerSkin skin = Popups.skinOf(Minecraft.getInstance(), name);
+        Identifier tex = skin.body().texturePath();
+        int arm = skin.model() == PlayerModelType.SLIM ? 3 : 4;
+        double swing = Math.sin(t * 8), pass = Math.cos(t * 8), knees = Math.sin(t * 16) * 0.16 + 0.1;
+        Pose hips = p.move(swing * 1.8, -Math.abs(pass) * 0.6, 0);
+        for (int side = -1; side <= 1; side += 2) {
+            int u = side < 0 ? 0 : 16, v = side < 0 ? 16 : 48;
+            double from = side < 0 ? -4 : 0;
+            Pose leg = p.move(side * 2, 12, 0).turnZ(side * knees).turnX(-swing * side * 0.18).move(-side * 2, -12, 0);
+            items.add(new Item(depth(leg, from + 2, 6, 0), () ->
+                    skinBox(leg, from, 0, -2, from + 4, 12, 2, tex, u, v, 4, 4, 12, 0)));
+        }
+        Pose chest = hips.move(0, 12, 0).turnZ(-swing * 0.12).turnY(swing * 0.3).move(0, -12, 0);
+        Pose right = chest.move(-5, 22, 0).turnX(-pass * 0.75).turnZ(swing * 1.05 - 0.15).move(5, -22, 0);
+        items.add(new Item(depth(right, -6, 14, 0), () ->
+                skinBox(right, -4 - arm, 12, -2, -4, 24, 2, tex, 40, 16, arm, 4, 12, 0)));
+        Pose left = chest.move(5, 22, 0).turnX(pass * 0.75).turnZ(swing * 1.05 + 0.15).move(-5, -22, 0);
+        items.add(new Item(depth(left, 6, 14, 0), () ->
+                skinBox(left, 4, 12, -2, 4 + arm, 24, 2, tex, 32, 48, arm, 4, 12, 0)));
+        items.add(new Item(depth(chest, 0, 18, 0), () -> skinBox(chest, -4, 12, -2, 4, 24, 2, tex, 16, 16, 8, 4, 12, 0)));
+        Pose head = chest.move(0, 24, 0).turnZ(swing * 0.18).move(0, -24, 0);
+        items.add(new Item(depth(chest, 0, 28, 0), () -> {
+            skinBox(head, -4, 24, -4, 4, 32, 4, tex, 0, 0, 8, 8, 8, 0);
+            skinBox(head, -4.4, 23.6, -4.4, 4.4, 32.4, 4.4, tex, 32, 0, 8, 8, 8, 0);
+        }));
+    }
+
+    /** A player on their feet: stepping from foot to foot, looking about and waving their right arm. */
+    void waving(String name, Pose p, double step, double wave) {
+        PlayerSkin skin = Popups.skinOf(Minecraft.getInstance(), name);
+        Identifier t = skin.body().texturePath();
+        int arm = skin.model() == PlayerModelType.SLIM ? 3 : 4;
+        for (int side = -1; side <= 1; side += 2) {
+            int u = side < 0 ? 0 : 16, v = side < 0 ? 16 : 48;
+            double from = side < 0 ? -4 : 0;
+            Pose leg = p.move(0, 12, 0).turnX(step * side).move(0, -12, 0);
+            items.add(new Item(depth(leg, from + 2, 6, 0), () ->
+                    skinBox(leg, from, 0, -2, from + 4, 12, 2, t, u, v, 4, 4, 12, 0)));
+        }
+        Pose right = p.move(-5, 22, 0).turnZ(-2.25 + wave).move(5, -22, 0);
+        items.add(new Item(depth(right, -6, 17, 0), () ->
+                skinBox(right, -4 - arm, 12, -2, -4, 24, 2, t, 40, 16, arm, 4, 12, 0)));
+        Pose left = p.move(0, 22, 0).turnX(-step).move(0, -22, 0);
+        items.add(new Item(depth(left, 6, 17, 0), () ->
+                skinBox(left, 4, 12, -2, 4 + arm, 24, 2, t, 32, 48, arm, 4, 12, 0)));
+        items.add(new Item(depth(p, 0, 18, 0), () -> skinBox(p, -4, 12, -2, 4, 24, 2, t, 16, 16, 8, 4, 12, 0)));
+        Pose head = p.move(0, 24, 0).turnY(Math.sin(System.currentTimeMillis() / 1300.0) * 0.4).move(0, -24, 0);
+        items.add(new Item(depth(p, 0, 28, 0), () -> {
+            skinBox(head, -4, 24, -4, 4, 32, 4, t, 0, 0, 8, 8, 8, 0);
+            skinBox(head, -4.4, 23.6, -4.4, 4.4, 32.4, 4.4, t, 32, 0, 8, 8, 8, 0);
+        }));
+    }
+
     /** Just their head, for very big crowds. */
     void head(String name, Pose p) {
         Identifier t = Popups.skinOf(Minecraft.getInstance(), name).body().texturePath();
@@ -408,33 +499,103 @@ final class Scene3D {
         }
     }
 
-    /** A sky behind the scene: two colours, then drifting stars. Call before anything else is drawn. */
+    /**
+     * The sky behind a game. What is in it follows from its colours: a sun and clouds by day, a low sun
+     * at dusk, a moon and stars at night.
+     */
     void sky(int x, int y, int w, int h, int top, int bottom, int stars) {
-        g.fillGradient(x + 1, y + 1, x + w - 1, y + h - 1, top, bottom);
         long now = System.currentTimeMillis();
+        int horizon = y + h * 2 / 5;
+        g.fillGradient(x + 1, y + 1, x + w - 1, horizon, top, bottom);
+        g.fillGradient(x + 1, horizon, x + w - 1, y + h - 1, bottom, mixed(bottom, top, 0.7));
+        boolean day = light(top) > 85 && light(bottom) > 150;
+        boolean dusk = !day && (bottom >> 16 & 255) > 150 && (bottom >> 16 & 255) > (bottom & 255) + 50;
         for (int i = 0; i < stars; i++) {
             int sx = x + 2 + (int) ((i * 97 + now / (260 + i % 7 * 40)) % (w - 4));
             int sy = y + 2 + i * 53 % (h * 2 / 3);
             int a = 60 + (int) (90 * (1 + Math.sin(now / 300.0 + i)));
             g.fill(sx, sy, sx + 1, sy + 1, Math.min(255, a) << 24 | 0xFFFFFF);
         }
+        if (stars > 20 && !dusk) { // the moon, with its craters
+            orb(x + 44, y + 20, 8, 0xFFE8ECF8, 0x16A0B8FF);
+            disc(x + 41, y + 18, 2, 0xFFC4CADC);
+            disc(x + 47, y + 23, 1, 0xFFC4CADC);
+        }
+        if (day) orb(x + w - 48, y + 20, 9, 0xFFFFF8D0, 0x24FFF0A0);
+        if (dusk) orb(x + w * 3 / 4, horizon - 10, 13, 0xFFFFE090, 0x28FF8030);
+        if (day || dusk) {
+            int cloud = day ? 0xFFFFFF : 0xFFC0A0;
+            for (int i = 0; i < 6; i++) {
+                int cx = x + (int) ((i * 83 + now / (180.0 + i * 40)) % (w + 80)) - 40;
+                int cy = y + 10 + i * 29 % Math.max(1, h / 5), size = 12 + i * 7 % 14;
+                g.fill(cx - size, cy, cx + size, cy + 3, 0x70000000 | cloud);
+                disc(cx - size / 3, cy - 1, size / 3, 0x60000000 | cloud);
+                disc(cx + size / 4, cy - 2, size / 2, 0x58000000 | cloud);
+                g.fill(cx - size * 3 / 4, cy + 3, cx + size * 3 / 4, cy + 4, 0x38000000 | cloud);
+            }
+        }
+        g.fillGradient(x + 1, horizon - 16, x + w - 1, horizon, bottom & 0x00FFFFFF, 0x50FFFFFF & (bottom | 0x202020) | 0x50000000);
     }
 
-    /** A row of far-off hills or buildings along the horizon. */
+    /** Far-off mountains or a city along the horizon, in two layers so there is some distance to it. */
     void skyline(int x, int y, int w, int base, int color, int tall, boolean city) {
-        for (int i = 0; i * 14 < w; i++) {
-            int top = base - tall / 3 - (int) ((Math.sin(i * 12.9898) * 43758.5453 % 1 + 1) % 1 * tall);
-            if (city) {
-                g.fill(x + i * 14 + 1, y + top, Math.min(x + w, x + i * 14 + 13), y + base, color);
-                for (int wy = top + 3; wy < base - 3; wy += 5) {
-                    if ((i * 7 + wy) % 3 == 0) g.fill(x + i * 14 + 4, y + wy, x + i * 14 + 6, y + wy + 2, 0x70FFE9A0);
-                }
-            } else {
-                for (int row = top; row < base; row += 2) {
-                    int half = 4 + (row - top) / 2;
-                    g.fill(Math.max(x, x + i * 14 + 7 - half), y + row, Math.min(x + w, x + i * 14 + 7 + half), y + row + 2, color);
+        int far = mixed(color, 0xFF8FA4C0, 0.35);
+        if (city) {
+            buildings(x + 9, y, w - 9, base - 6, far, tall, 11, false);
+            buildings(x, y, w, base, color, tall * 4 / 5, 17, true);
+        } else {
+            ridge(x, y, w, base - 3, far, tall + 12, 1.7);
+            ridge(x, y, w, base, color, tall, 4.3);
+        }
+    }
+
+    private void buildings(int x, int y, int w, int base, int color, int tall, int apart, boolean windows) {
+        for (int i = 0; i * apart < w; i++) {
+            double roll = (Math.sin(i * 12.9898 + apart) * 43758.5453 % 1 + 1) % 1;
+            int top = base - tall / 3 - (int) (roll * tall), left = x + i * apart, right = Math.min(x + w, left + apart - 2);
+            g.fill(left, y + top, right, y + base, color);
+            g.fill(left, y + top, left + 1, y + base, mixed(color, 0xFFFFFFFF, 0.14)); // the lit edge
+            if (roll > 0.6) g.fill(left + apart / 2 - 1, y + top - 5, left + apart / 2, y + top, color); // a mast
+            if (!windows) continue;
+            for (int wy = top + 3; wy < base - 3; wy += 4) {
+                for (int wx = left + 3; wx < right - 2; wx += 4) {
+                    if ((i * 7 + wy * 3 + wx) % 5 < 2) g.fill(wx, y + wy, wx + 2, y + wy + 2, 0x90FFE9A0);
                 }
             }
         }
+    }
+
+    private void ridge(int x, int y, int w, int base, int color, int tall, double salt) {
+        for (int i = 0; i < w; i += 2) {
+            double rise = 0.55 + 0.26 * Math.sin(i / 29.0 + salt) + 0.13 * Math.sin(i / 11.0 + salt * 3)
+                    + 0.06 * Math.abs(Math.sin(i / 4.0 + salt));
+            int top = base - (int) (tall * rise), right = Math.min(x + w, x + i + 2);
+            g.fill(x + i, y + top, right, y + base, color);
+            g.fill(x + i, y + top, right, y + top + 2, mixed(color, 0xFFFFFFFF, rise > 0.8 ? 0.4 : 0.12)); // peaks catch light
+        }
+    }
+
+    private static double light(int c) {
+        return (c >> 16 & 255) * 0.3 + (c >> 8 & 255) * 0.55 + (c & 255) * 0.15;
+    }
+
+    private static int mixed(int a, int b, double t) {
+        int r = (int) ((a >> 16 & 255) * (1 - t) + (b >> 16 & 255) * t);
+        int gr = (int) ((a >> 8 & 255) * (1 - t) + (b >> 8 & 255) * t);
+        int bl = (int) ((a & 255) * (1 - t) + (b & 255) * t);
+        return 0xFF000000 | r << 16 | gr << 8 | bl;
+    }
+
+    private void disc(int cx, int cy, int r, int color) {
+        for (int dy = -r; dy <= r; dy++) {
+            int half = (int) Math.round(Math.sqrt(r * r - dy * dy));
+            g.fill(cx - half, cy + dy, cx + half + 1, cy + dy + 1, color);
+        }
+    }
+
+    private void orb(int cx, int cy, int r, int color, int glow) {
+        disc(cx, cy, r * 2, glow);
+        disc(cx, cy, r * 3 / 2, glow);
+        disc(cx, cy, r, color);
     }
 }

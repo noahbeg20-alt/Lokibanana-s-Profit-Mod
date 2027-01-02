@@ -16,7 +16,13 @@ final class Settings {
     static int giveawaySeconds = 300, gameLength = 0; // 0: each game has its own
     static int sky = -1, weather = -1; // -1: leave the game as it is
     static String twitch = "", youtube = "", command = "!join";
-    static int giveawayStyle = 0, giveawayCorner = 1;
+    static int giveawayStyle = 0, giveawayCorner = 1, giveawayColor = 0;
+    static String prize = "";
+    static int afkSeconds = 300;
+    // the stream screens: what they say, the scene, your pose, title colour, and your own words
+    static int screenSays = 0, screenScene = 0, screenPose = 0, screenColor = 0;
+    static boolean screenDance = true; // Orange Justice
+    static String screenTitle = "", screenLine = "";
     static boolean blood = true;
     static int character = 0; // the goofy character picked on the Skins tab
     static boolean wearing = false;
@@ -94,7 +100,17 @@ final class Settings {
             command = p.getProperty("command", "!join");
             giveawaySeconds = Math.clamp(Integer.parseInt(p.getProperty("giveawaySeconds", "300")), 5, 86400);
             gameLength = Math.clamp(Integer.parseInt(p.getProperty("gameLength", "0")), 0, 3600);
-            giveawayStyle = Math.floorMod(Integer.parseInt(p.getProperty("giveawayStyle", "0")), 4);
+            giveawayStyle = Math.floorMod(Integer.parseInt(p.getProperty("giveawayStyle", "0")), 5);
+            giveawayColor = Math.floorMod(Integer.parseInt(p.getProperty("giveawayColor", "0")), 5);
+            prize = p.getProperty("prize", "");
+            screenSays = Math.floorMod(Integer.parseInt(p.getProperty("screenSays", "0")), 4);
+            screenScene = Math.floorMod(Integer.parseInt(p.getProperty("screenScene", "0")), 5);
+            screenPose = Math.floorMod(Integer.parseInt(p.getProperty("screenPose", "0")), 3);
+            screenColor = Math.floorMod(Integer.parseInt(p.getProperty("screenColor", "0")), 6);
+            screenDance = Boolean.parseBoolean(p.getProperty("screenDance", "true"));
+            screenTitle = p.getProperty("screenTitle", "");
+            screenLine = p.getProperty("screenLine", "");
+            afkSeconds = Math.clamp(Integer.parseInt(p.getProperty("afkSeconds", "300")), 10, 86400);
             giveawayCorner = Math.floorMod(Integer.parseInt(p.getProperty("giveawayCorner", "1")), 5);
             blood = Boolean.parseBoolean(p.getProperty("blood", "true"));
             character = Math.floorMod(Integer.parseInt(p.getProperty("character", "0")), Skins.NAMES.length);
@@ -106,7 +122,7 @@ final class Settings {
             sentColor = Integer.parseInt(p.getProperty("sentColor", String.valueOf(0xFF5555))) & 0xFFFFFF;
             gotColorOn = Boolean.parseBoolean(p.getProperty("gotColorOn", "false"));
             gotColor = Integer.parseInt(p.getProperty("gotColor", String.valueOf(0x55FF55))) & 0xFFFFFF;
-            theme = Math.clamp(Integer.parseInt(p.getProperty("theme", "0")), 0, 7);
+            theme = Math.clamp(Integer.parseInt(p.getProperty("theme", "0")), 0, 23);
             skySpeed = Math.clamp(Integer.parseInt(p.getProperty("skySpeed", "1")), 0, 3);
             tint = Math.clamp(Integer.parseInt(p.getProperty("tint", "-1")), -1, 7);
             glow = Math.clamp(Integer.parseInt(p.getProperty("glow", "-1")), -1, 7);
@@ -139,7 +155,7 @@ final class Settings {
             lyricAround = Boolean.parseBoolean(p.getProperty("lyricAround", "false"));
             lyricCaps = Boolean.parseBoolean(p.getProperty("lyricCaps", "true"));
             auctionGrid = Boolean.parseBoolean(p.getProperty("auctionGrid", "true"));
-            pinned = p.getProperty("pinned", "");
+            pinned = ""; // the page that pinned and unpinned searches has gone
             pinX = Math.clamp(Float.parseFloat(p.getProperty("pinX", "0")), 0F, 1F);
             pinY = Math.clamp(Float.parseFloat(p.getProperty("pinY", "0.4")), 0F, 1F);
             friendColor = Integer.parseInt(p.getProperty("friendColor", "16765503")) & 0xFFFFFF;
@@ -184,6 +200,16 @@ final class Settings {
             p.setProperty("giveawaySeconds", String.valueOf(giveawaySeconds));
             p.setProperty("gameLength", String.valueOf(gameLength));
             p.setProperty("giveawayStyle", String.valueOf(giveawayStyle));
+            p.setProperty("giveawayColor", String.valueOf(giveawayColor));
+            p.setProperty("prize", prize);
+            p.setProperty("screenSays", String.valueOf(screenSays));
+            p.setProperty("screenScene", String.valueOf(screenScene));
+            p.setProperty("screenPose", String.valueOf(screenPose));
+            p.setProperty("screenColor", String.valueOf(screenColor));
+            p.setProperty("screenDance", String.valueOf(screenDance));
+            p.setProperty("screenTitle", screenTitle);
+            p.setProperty("screenLine", screenLine);
+            p.setProperty("afkSeconds", String.valueOf(afkSeconds));
             p.setProperty("giveawayCorner", String.valueOf(giveawayCorner));
             p.setProperty("character", String.valueOf(character));
             p.setProperty("wearing", String.valueOf(wearing));

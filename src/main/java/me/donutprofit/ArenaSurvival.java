@@ -151,7 +151,7 @@ final class ArenaSurvival {
         }
         if (attacking) {
             flash(t);
-            if (t > HIT) knockedOut(names.get(victim), aimX, lift + 44 * size, aimZ, (t - HIT) / (1 - HIT));
+            
         }
 
         Font font = Minecraft.getInstance().font;
@@ -1241,13 +1241,5 @@ final class ArenaSurvival {
         double f = 1 - (t - HIT) / 0.07;
         int alpha = (int) (f * (game == 14 || game == 4 ? 80 : 150));
         g.fill(x + 1, y + 1, x + w - 1, y + h - 1, alpha << 24 | rgb);
-    }
-
-    private static void knockedOut(String name, double px, double py, double pz, double u) {
-        double[] a = s.project(px, py, pz);
-        double sx = Math.max(x + 50, Math.min(x + w - 50, a[0]));
-        double sy = Math.max(y + 24, Math.min(y + h - 24, a[1] - u * 14));
-        if (u < 0.15) return;
-        words(name + " has died", sx, sy - 10, 1, 0xFFFF5560);
     }
 }

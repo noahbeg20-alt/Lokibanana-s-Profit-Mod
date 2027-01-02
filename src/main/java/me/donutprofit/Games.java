@@ -20,7 +20,8 @@ final class Games {
             "Bomb", "Meteors", "Balloons", "Lightning", "Sumo", "Plinko", "Shark", "UFO",
             "Anvils", "Tornado", "Freeze", "Laser", "Climb", "Cards",
             "Train", "Bulls", "Boulder", "Traffic", "Minecart", "Roller", "Piano", "Stomp", "Icicles", "Axes", "Fist", "Crates", "Candy",
-            "Zombies", "Kraken", "Quicksand", "Blackhole", "Flytrap", "Dragon", "Bees", "Bats", "Piranhas", "Geyser", "Cannons", "Sawmill", "Fireworks"};
+            "Zombies", "Kraken", "Quicksand", "Blackhole", "Flytrap", "Dragon", "Bees", "Bats", "Piranhas", "Geyser", "Cannons", "Sawmill", "Fireworks",
+            "Loki Boss", "Magma Boss", "Reaper Boss"};
     private static final int[] COLORS = {0xFF8B5CF6, 0xFFEF4444, 0xFFF59E0B, 0xFF10B981,
             0xFF3B82F6, 0xFFEC4899, 0xFF14B8A6, 0xFFF97316};
     private static long length = 10_000; // fixed when a game starts
@@ -52,7 +53,8 @@ final class Games {
             "block.anvil.land", "entity.phantom.flap", "block.glass.break", "block.beacon.deactivate",
             "block.note_block.flute", "item.book.page_turn",
             "block.note_block.bass", "block.note_block.basedrum", "block.note_block.basedrum", "block.note_block.bit", "block.note_block.cow_bell", "block.note_block.snare", "block.note_block.harp", "block.note_block.basedrum", "block.note_block.chime", "block.chain.place", "block.note_block.basedrum", "block.note_block.hat", "block.note_block.bell",
-            "block.note_block.bass", "block.note_block.flute", "block.sand.place", "block.note_block.pling", "block.note_block.xylophone", "block.note_block.didgeridoo", "block.note_block.guitar", "block.note_block.flute", "block.note_block.iron_xylophone", "block.note_block.banjo", "block.note_block.basedrum", "block.note_block.cow_bell", "block.note_block.chime"};
+            "block.note_block.bass", "block.note_block.flute", "block.sand.place", "block.note_block.pling", "block.note_block.xylophone", "block.note_block.didgeridoo", "block.note_block.guitar", "block.note_block.flute", "block.note_block.iron_xylophone", "block.note_block.banjo", "block.note_block.basedrum", "block.note_block.cow_bell", "block.note_block.chime",
+            "block.note_block.basedrum", "block.note_block.basedrum", "block.note_block.didgeridoo"};
     private record Splat(int x, int y, long at, int key) {}
     private static final List<Splat> SPLATS = new ArrayList<>();
     private static final Set<Integer> HIT = new HashSet<>();
@@ -98,7 +100,8 @@ final class Games {
         }
         if (now >= nextAmbient) {
             nextAmbient = now + 350 + RANDOM.nextInt(550);
-            String[] noises = game >= Extra.FIRST ? Extra.sounds(game) : switch (game) {
+            String[] noises = game >= ArenaTricks.BOSS ? new String[]{"entity.ender_dragon.growl", "entity.wither.ambient",
+                    "entity.ravager.roar"} : game >= Extra.FIRST ? Extra.sounds(game) : switch (game) {
                 case 10 -> new String[]{"entity.tnt.primed", "entity.generic.explode"};
                 case 11 -> new String[]{"entity.blaze.shoot", "entity.generic.explode", "block.fire.ambient"};
                 case 13 -> new String[]{"entity.lightning_bolt.thunder", "weather.rain.above"};
@@ -119,6 +122,10 @@ final class Games {
         if (!HIT.add(key)) return;
         long now = System.currentTimeMillis();
         if (key >= 0) death(key); // the keys below 0 are only decoration
+        if (key >= 0 && key != Arena.winner && Arena.names != null && key < Arena.names.size()) {
+            outName = Arena.names.get(key);
+            outAt = now;
+        }
         if (Settings.blood && SPLATS.size() < 80) SPLATS.add(new Splat(x, y, now, key));
     }
 
@@ -149,6 +156,26 @@ final class Games {
         }
     }
 
+    private static String outName;
+    private static long outAt;
+
+    /** A long black box: the name in white, the rest in red. */
+    private static void banner(GuiGraphics g, Font font, int x, int y, int w, int h) {
+        if (outName == null || revealed || System.currentTimeMillis() - outAt > 2500) return;
+        String rest = " has been eliminated";
+        int wide = Math.max(190, font.width(outName + rest) + 20);
+        int left = x + (w - wide) / 2, top = y + h - 32;
+        Ui.round(g, left, top, wide, 14, 0xF2000000);
+        int at = x + (w - font.width(outName + rest)) / 2;
+        g.drawString(font, outName, at, top + 3, 0xFFFFFFFF);
+        g.drawString(font, rest, at + font.width(outName), top + 3, 0xFFFF3B3B);
+    }
+
+    static void ko() {
+        sound("entity.player.attack.knockback", 0.7F);
+        sound("block.note_block.bell", 1.8F);
+    }
+
     static boolean playing() {
         return game >= 0 && !revealed;
     }
@@ -156,6 +183,7 @@ final class Games {
     static void clear() {
         game = -1;
         SPLATS.clear();
+        outName = null;
         HIT.clear();
         QUEUE.clear();
     }
@@ -170,6 +198,7 @@ final class Games {
         winner = all.indexOf(eligible.get(RANDOM.nextInt(eligible.size())));
         seed = RANDOM.nextLong();
         SPLATS.clear();
+        outName = null;
         HIT.clear();
         QUEUE.clear();
         testing = test;
@@ -255,6 +284,7 @@ final class Games {
             for (int i = 0; i < 6; i++) splat(-1 - i, w / 2 + (i % 3 - 1) * 110, h - 18 - (i / 3) * 90);
         }
         blood(g, x, y);
+        banner(g, font, x, y, w, h);
         if (revealed) {
             int pulse = (now / 300) % 2 == 0 ? 0xFFFFD700 : 0xFFFFF0A0;
             Ui.round(g, x + w / 2 - 80, y + h - 34, 160, 30, pulse);

@@ -26,6 +26,7 @@ final class MenuScreen extends Screen {
             DateTimeFormatter.ofPattern("d MMM HH:mm").withZone(ZoneId.systemDefault());
     private final History history;
     private final List<Hit> hits = new ArrayList<>();
+    private final List<Hit> rightHits = new ArrayList<>();
     private double cursor = 1; // where the graph line was last put, 0 to 1
     private int tab, scroll; // tab: 0 Home, 1 Money, 2 Settings, 3 Style
     private PlayerModel wide, slim;
@@ -34,7 +35,7 @@ final class MenuScreen extends Screen {
     private int sub; // Money pages: 0 Payments, 1 Stats, 2 Pop-ups, 3 Sound
     private int design = 2; // which page under Style
     private int giveawayPage; // 0 Setup, 1 Box, 2 Games
-    private EditBox twitchBox, youtubeBox, commandBox, auctionBox, itemBox;
+    private EditBox twitchBox, youtubeBox, commandBox, itemBox;
     private final int[] mouse = new int[2];
 
     MenuScreen(History history) {
@@ -63,7 +64,6 @@ final class MenuScreen extends Screen {
         twitchBox = field(Settings.twitch, "Twitch name", 25, t -> Settings.twitch = t);
         youtubeBox = field(Settings.youtube, "YouTube @name", 100, t -> Settings.youtube = t);
         commandBox = field(Settings.command, "!join", 20, t -> Settings.command = t.replace(" ", ""));
-        auctionBox = field(Auctions.query, "Search an item...", 40, t -> Auctions.query = t);
         itemBox = field(AuctionMenu.filter, "Search items", 40, t -> AuctionMenu.filter = t);
     }
 
@@ -77,19 +77,6 @@ final class MenuScreen extends Screen {
         box.visible = false;
         addWidget(box);
         return box;
-    }
-
-    void showQuery(String text) {
-        auctionBox.setValue(text);
-    }
-
-    @Override
-    public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
-        if (tab == 5 && getFocused() == auctionBox && (event.key() == 257 || event.key() == 335) && AuctionMenu.page == 7) { // Enter
-            Auctions.search();
-            return true;
-        }
-        return super.keyPressed(event);
     }
 
     private void place(GuiGraphics g, EditBox box, int x, int y, int w, float delta) {
@@ -121,6 +108,14 @@ final class MenuScreen extends Screen {
                 if (event.x() >= h.x && event.x() < h.x + h.w && event.y() >= h.y && event.y() < h.y + h.h) {
                     Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(
                             SoundEvent.createVariableRangeEvent(Identifier.withDefaultNamespace("ui.button.click")), 1F));
+                    h.action.run();
+                    return true;
+                }
+            }
+        }
+        if (event.button() == 1) {
+            for (Hit h : rightHits) {
+                if (event.x() >= h.x && event.x() < h.x + h.w && event.y() >= h.y && event.y() < h.y + h.h) {
                     h.action.run();
                     return true;
                 }
@@ -260,8 +255,8 @@ final class MenuScreen extends Screen {
             return;
         }
         if (giveawayPage == 1) {
-            int col = (w - 12) / 4;
-            for (int i = 0; i < 4; i++) {
+            int col = (w - 16) / 5;
+            for (int i = 0; i < 5; i++) {
                 int style = i;
                 button(g, x + i * (col + 4), y + 26, col, Giveaway.STYLES[i], Settings.giveawayStyle == i, () -> {
                     Settings.giveawayStyle = style;
@@ -273,6 +268,20 @@ final class MenuScreen extends Screen {
                 Settings.boxX = Settings.boxY = -1F; // back to the corners
                 Settings.save();
             });
+            if (Settings.giveawayStyle == 4) {
+                button(g, x, y + 60, half, "Colour: " + Giveaway.CARD_COLORS[Settings.giveawayColor], false, () -> {
+                    Settings.giveawayColor = (Settings.giveawayColor + 1) % Giveaway.CARD_COLORS.length;
+                    Settings.save();
+                });
+                button(g, x + half + 4, y + 60, half, "Prize: " + (Settings.prize.isBlank() ? "-" : Settings.prize), false,
+                        () -> ask("Giveaway prize", "e.g. 255B", Settings.prize, t -> {
+                            Settings.prize = t.trim();
+                            Settings.save();
+                            return true;
+                        }));
+                Giveaway.draw(g, x + (w - 156) / 2, y + 78); // live preview
+                return;
+            }
             Giveaway.draw(g, x + (w - 150) / 2, y + 70); // live preview
             return;
         }
@@ -529,14 +538,18 @@ final class MenuScreen extends Screen {
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (tab == 1 && sub == 0) scroll -= (int) Math.signum(scrollY);
         if (tab == 5) {
-            if (AuctionMenu.page == 7) Auctions.scroll(-(int) Math.signum(scrollY));
-            else AuctionMenu.scroll(-(int) Math.signum(scrollY));
+            AuctionMenu.scroll(-(int) Math.signum(scrollY));
         }
         return true;
     }
 
     void hit(int x, int y, int w, int h, Runnable action) {
         hits.add(new Hit(x, y, w, h, action));
+    }
+
+    /** Something a right click does. */
+    void rightHit(int x, int y, int w, int h, Runnable action) {
+        rightHits.add(new Hit(x, y, w, h, action));
     }
 
     /** A big card that can be clicked. */
@@ -555,6 +568,7 @@ final class MenuScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        if (tab == 3 && design == 6) AfkScreen.preview(g, width, height); // the screen you're setting up
         super.render(g, mouseX, mouseY, delta);
         float zoom = Settings.menuScale / 100F;
         Ui.zoom = zoom;
@@ -607,6 +621,8 @@ final class MenuScreen extends Screen {
 
     private void drawMenu(GuiGraphics g, int mouseX, int mouseY, float delta) {
         hits.clear();
+        rightHits.clear();
+        StylePages.theme(); // the rainbow colour keeps moving
         search.visible = tab == 1 && sub == 0;
         if (!search.visible && getFocused() == search) setFocused(null);
         mouse[0] = mouseX;
@@ -634,29 +650,15 @@ final class MenuScreen extends Screen {
         }
 
         int cx = x + 76, cw = w - 82;
-        auctionBox.visible = tab == 5 && AuctionMenu.page == 7;
         itemBox.visible = tab == 5 && AuctionMenu.page == 0;
         if (!itemBox.visible && getFocused() == itemBox) setFocused(null);
-        if (!auctionBox.visible && getFocused() == auctionBox) setFocused(null);
         if (tab == 5) {
             AuctionMenu.tabs(this, g, font, cx, y + 6, cw);
-            if (AuctionMenu.page != 7) {
-                if (itemBox.visible) {
-                    int[] at = AuctionMenu.search(cx, y + 24, cw);
-                    place(g, itemBox, at[0], at[1], at[2], delta);
-                }
-                AuctionMenu.draw(this, g, font, cx, y + 24, cw, y + h - 4, mouseX, mouseY);
-                return;
+            if (itemBox.visible) {
+                int[] at = AuctionMenu.search(cx, y + 24, cw);
+                place(g, itemBox, at[0], at[1], at[2], delta);
             }
-            place(g, auctionBox, cx, y + 24, cw - 124, delta);
-            button(g, cx + cw - 120, y + 24, 58, "Search", false, Auctions::search);
-            button(g, cx + cw - 58, y + 24, 58, "Held Item", false, () -> {
-                var player = Minecraft.getInstance().player;
-                if (player == null || player.getMainHandItem().isEmpty()) return;
-                auctionBox.setValue(player.getMainHandItem().getHoverName().getString());
-                Auctions.search();
-            });
-            Auctions.draw(this, g, font, cx, y + 42, cw, y + h - 4, mouseX, mouseY);
+            AuctionMenu.draw(this, g, font, cx, y + 24, cw, y + h - 4, mouseX, mouseY);
             return;
         }
         if (tab == 7) {
@@ -757,11 +759,8 @@ final class MenuScreen extends Screen {
             g.drawString(font, "No Data Yet. Join DonutSMP.", cx + 6, top + 20, Ui.DIM);
             return;
         }
-        double min = p.get(0).money(), max = min;
-        for (History.Point q : p) {
-            min = Math.min(min, q.money());
-            max = Math.max(max, q.money());
-        }
+        double[] range = Ui.range(p);
+        double min = range[0], max = range[1];
         String latest = Ui.plus(p.get(p.size() - 1).money());
         g.drawString(font, latest, cx + cw - 6 - font.width(latest), top + 5, Ui.GREEN);
         // amounts down the left side, the line to the right of them
