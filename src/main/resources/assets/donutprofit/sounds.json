@@ -1,0 +1,338 @@
+{
+ "emote.0": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/0"
+   }
+  ]
+ },
+ "emote.1": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/1"
+   }
+  ]
+ },
+ "emote.2": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/2"
+   }
+  ]
+ },
+ "emote.3": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/3"
+   }
+  ]
+ },
+ "emote.4": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/4"
+   }
+  ]
+ },
+ "emote.5": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/5"
+   }
+  ]
+ },
+ "emote.6": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/6"
+   }
+  ]
+ },
+ "emote.7": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/7"
+   }
+  ]
+ },
+ "emote.8": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/8"
+   }
+  ]
+ },
+ "emote.9": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/9"
+   }
+  ]
+ },
+ "emote.10": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/10"
+   }
+  ]
+ },
+ "emote.11": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/11"
+   }
+  ]
+ },
+ "emote.12": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/12"
+   }
+  ]
+ },
+ "emote.13": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/13"
+   }
+  ]
+ },
+ "emote.14": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/14"
+   }
+  ]
+ },
+ "emote.15": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/15"
+   }
+  ]
+ },
+ "emote.16": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/16"
+   }
+  ]
+ },
+ "emote.17": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/17"
+   }
+  ]
+ },
+ "emote.18": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/18"
+   }
+  ]
+ },
+ "emote.19": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/19"
+   }
+  ]
+ },
+ "emote.20": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/20"
+   }
+  ]
+ },
+ "emote.21": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/21"
+   }
+  ]
+ },
+ "emote.22": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/22"
+   }
+  ]
+ },
+ "emote.23": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/23"
+   }
+  ]
+ },
+ "emote.24": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/24"
+   }
+  ]
+ },
+ "emote.25": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/25"
+   }
+  ]
+ },
+ "emote.26": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/26"
+   }
+  ]
+ },
+ "emote.27": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/27"
+   }
+  ]
+ },
+ "emote.28": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/28"
+   }
+  ]
+ },
+ "emote.29": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/29"
+   }
+  ]
+ },
+ "emote.30": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/30"
+   }
+  ]
+ },
+ "emote.31": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/31"
+   }
+  ]
+ },
+ "emote.32": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/32"
+   }
+  ]
+ },
+ "emote.33": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/33"
+   }
+  ]
+ },
+ "emote.34": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/34"
+   }
+  ]
+ },
+ "emote.35": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/35"
+   }
+  ]
+ },
+ "emote.36": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/36"
+   }
+  ]
+ },
+ "emote.37": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/37"
+   }
+  ]
+ },
+ "emote.38": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/38"
+   }
+  ]
+ },
+ "emote.39": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/39"
+   }
+  ]
+ },
+ "emote.40": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/40"
+   }
+  ]
+ },
+ "emote.41": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/41"
+   }
+  ]
+ },
+ "emote.42": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/42"
+   }
+  ]
+ },
+ "emote.43": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/43"
+   }
+  ]
+ },
+ "emote.44": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/44"
+   }
+  ]
+ },
+ "emote.45": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/45"
+   }
+  ]
+ },
+ "emote.46": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/46"
+   }
+  ]
+ },
+ "emote.47": {
+  "sounds": [
+   {
+    "name": "donutprofit:emote/47"
+   }
+  ]
+ }
+}

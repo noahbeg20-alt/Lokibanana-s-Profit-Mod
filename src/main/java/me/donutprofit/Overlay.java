@@ -33,8 +33,84 @@ public final class Overlay {
             g.fill(0, 0, w, h / 14, 0xFF000000);
             g.fill(0, h - h / 14, w, h, 0xFF000000);
         }
+        clicks(mc);
         if (mc.screen instanceof HudScreen) return; // the editor draws its own
-        for (int i = 0; i < 4; i++) hud(g, i);
+        for (int i = 0; i < NAMES.length; i++) hud(g, i);
+    }
+
+    static final String[] NAMES = {"FPS", "Coordinates", "Ping", "Clock", "Direction", "Speed", "CPS", "Keys",
+            "Armour", "Totems", "Crystals", "Gapples", "Pearls", "Day", "Memory"};
+    private static final java.util.ArrayDeque<Long> CLICKS = new java.util.ArrayDeque<>();
+    private static boolean held;
+
+    static boolean on(int which) {
+        return switch (which) {
+            case 0 -> Settings.fpsHud;
+            case 1 -> Settings.coordsHud;
+            case 2 -> Settings.pingHud;
+            case 3 -> Settings.clockHud;
+            default -> Settings.extraHud[which - 4];
+        };
+    }
+
+    static void toggle(int which) {
+        switch (which) {
+            case 0 -> Settings.fpsHud = !Settings.fpsHud;
+            case 1 -> Settings.coordsHud = !Settings.coordsHud;
+            case 2 -> Settings.pingHud = !Settings.pingHud;
+            case 3 -> Settings.clockHud = !Settings.clockHud;
+            default -> Settings.extraHud[which - 4] = !Settings.extraHud[which - 4];
+        }
+    }
+
+    /** Notes each press of the attack button, for clicks per second. */
+    private static void clicks(Minecraft mc) {
+        long now = System.currentTimeMillis();
+        boolean down = mc.options.keyAttack.isDown();
+        if (down && !held) CLICKS.add(now);
+        held = down;
+        while (!CLICKS.isEmpty() && now - CLICKS.peek() > 1000) CLICKS.poll();
+    }
+
+    private static int count(Minecraft mc, net.minecraft.world.item.Item item) {
+        var bag = mc.player.getInventory();
+        int total = 0;
+        for (int i = 0; i < bag.getContainerSize(); i++) {
+            if (bag.getItem(i).is(item)) total += bag.getItem(i).getCount();
+        }
+        return total;
+    }
+
+    private static String extra(Minecraft mc, int which) {
+        var p = mc.player;
+        return switch (which) {
+            case 4 -> "Facing " + new String[]{"South", "West", "North", "East"}[
+                    Math.floorMod(Math.round(p.getYRot() / 90F), 4)];
+            case 5 -> String.format(java.util.Locale.ROOT, "%.1f blocks/s",
+                    Math.hypot(p.getDeltaMovement().x, p.getDeltaMovement().z) * 20);
+            case 6 -> CLICKS.size() + " CPS";
+            case 7 -> (mc.options.keyUp.isDown() ? "W " : "- ") + (mc.options.keyLeft.isDown() ? "A " : "- ")
+                    + (mc.options.keyDown.isDown() ? "S " : "- ") + (mc.options.keyRight.isDown() ? "D " : "- ")
+                    + (mc.options.keyJump.isDown() ? "JUMP" : "----");
+            case 8 -> {
+                int worst = 100;
+                for (var slot : new net.minecraft.world.entity.EquipmentSlot[]{
+                        net.minecraft.world.entity.EquipmentSlot.HEAD, net.minecraft.world.entity.EquipmentSlot.CHEST,
+                        net.minecraft.world.entity.EquipmentSlot.LEGS, net.minecraft.world.entity.EquipmentSlot.FEET}) {
+                    var piece = p.getItemBySlot(slot);
+                    if (piece.getMaxDamage() > 0) {
+                        worst = Math.min(worst, 100 * (piece.getMaxDamage() - piece.getDamageValue()) / piece.getMaxDamage());
+                    }
+                }
+                yield "Armour " + worst + "%";
+            }
+            case 9 -> "Totems " + count(mc, net.minecraft.world.item.Items.TOTEM_OF_UNDYING);
+            case 10 -> "Crystals " + count(mc, net.minecraft.world.item.Items.END_CRYSTAL);
+            case 11 -> "Gapples " + count(mc, net.minecraft.world.item.Items.GOLDEN_APPLE);
+            case 12 -> "Pearls " + count(mc, net.minecraft.world.item.Items.ENDER_PEARL);
+            case 13 -> "Day " + (mc.level.getDayTime() / 24000 + 1);
+            default -> "RAM " + (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / 1_048_576 + " MB";
+        };
     }
 
     private static long pingMs = -1, asked;
@@ -79,6 +155,7 @@ public final class Overlay {
         if (which == 3 && Settings.clockHud) {
             return LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"));
         }
+        if (which >= 4 && on(which) && mc.level != null) return extra(mc, which);
         return null;
     }
 

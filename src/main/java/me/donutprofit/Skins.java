@@ -343,6 +343,12 @@ public final class Skins {
         return !player.isFallFlying() && !player.isSwimming();
     }
 
+    /** Where your name goes: above the head of the skin you are wearing. */
+    public static float nameHeight(float normal) {
+        if (!Settings.wearing) return normal;
+        return Math.max(normal, (float) (top(shape(Settings.character)) * BLOCKS * size(Settings.character)));
+    }
+
     /** Draws the character where your own player would be. True if it did, so the player should not be drawn. */
     public static boolean wear(LivingEntityRenderState state, PoseStack pose, SubmitNodeCollector out,
                                CameraRenderState camera) {
@@ -464,6 +470,20 @@ public final class Skins {
         });
         pose.popPose();
         return true;
+    }
+
+    /** Flat coloured pieces, for capes and wings. */
+    static void flat(PoseStack pose, SubmitNodeCollector out, int light, List<WearShapes.Piece> pieces) {
+        out.submitCustomGeometry(pose, RenderTypes.entityCutoutNoCull(SHEET), (at, buffer) -> {
+            float[] v = new float[6];
+            for (WearShapes.Piece p : pieces) {
+                for (int i = 0; i < 4; i++) {
+                    System.arraycopy(p.v(), i * 3, v, 0, 3);
+                    v[5] = -1;
+                    corner(buffer, at, v, 0, p.color(), p.glow() ? 0xF000F0 : light);
+                }
+            }
+        });
     }
 
     private static void corner(VertexConsumer buffer, PoseStack.Pose at, float[] v, int i, int color, int light) {

@@ -59,7 +59,7 @@ final class AuctionHost {
     static double minimum = 100_000;
 
     // rules
-    static boolean fromChat = true, fromPay = false, fromStream = false, test = false;
+    static boolean fromChat = true, fromPay = true, fromStream = false, test = false;
     static final List<String> favs = new ArrayList<>(); // items kept on the top row
 
     static void favourite(String id) {
@@ -132,6 +132,7 @@ final class AuctionHost {
         endedAt = 0;
         bidAt = 0;
         lastTick = -1;
+        noteAt = 0;
         nextTest = System.currentTimeMillis() + 2000;
         if (startSound) play(0, 1F);
         return true;
@@ -150,6 +151,8 @@ final class AuctionHost {
         if (!core.live) return;
         String losers = others(); // everyone who paid, apart from the winner
         core.live = false;
+        noteAt = 0;
+        payBack(losers);
         endedAt = System.currentTimeMillis();
         soldTo = core.leader;
         soldFor = core.top;
@@ -168,6 +171,8 @@ final class AuctionHost {
         if (!core.live) return;
         core.live = false; // so others() lists everyone who paid
         String everyone = others();
+        noteAt = 0;
+        payBack(everyone);
         if (!test && !everyone.isEmpty()) {
             history.add(0, new Sale(System.currentTimeMillis(), item, itemName(), amount, "", 0, everyone));
             save();
@@ -208,10 +213,39 @@ final class AuctionHost {
         accepted(core.bid(System.currentTimeMillis(), bid[0], Double.parseDouble(bid[1])));
     }
 
-    /** Someone paid you. */
+    // a payment too small to take the lead still shows on the box for a few seconds
+    private static String note = "";
+    private static long noteAt;
+
+    /** Someone paid you: the box changes straight away. */
     static void paid(String name, double sent) {
+        load();
         if (!core.live || !fromPay || test) return;
-        accepted(core.payment(System.currentTimeMillis(), name, sent));
+        long now = System.currentTimeMillis();
+        boolean leads = core.payment(now, name, sent);
+        accepted(leads);
+        if (leads) {
+            noteAt = 0;
+        } else if (core.left(now) > 0) {
+            note = name + " paid " + Money.format(sent) + ", needs " + Money.format(core.next());
+            noteAt = now;
+            bidAt = now;
+            if (bidSound) play(1, 0.8F);
+        }
+    }
+
+    /** Payment bids that didn't win have to be given back: say who and how much, to you only. */
+    private static void payBack(String others) {
+        var player = Minecraft.getInstance().player;
+        if (test || others.isEmpty() || player == null) return;
+        StringBuilder list = new StringBuilder();
+        for (String one : others.split(" ")) {
+            String[] part = one.split(":");
+            list.append(list.length() == 0 ? "" : ", ").append(part[0]).append(' ')
+                    .append(Money.format(Double.parseDouble(part[1])));
+        }
+        player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                "§6Auction: pay these back: §f" + list), false);
     }
 
     /** A message in the livestream chat. */
@@ -234,7 +268,8 @@ final class AuctionHost {
 
     private static String how() {
         if (fromPay && !fromChat) return "/pay " + Minecraft.getInstance().getUser().getName() + " to bid.";
-        String type = "Type: " + (word.isBlank() ? "" : word.trim() + " ");
+        String pay = fromPay ? "/pay " + Minecraft.getInstance().getUser().getName() + " or type: " : "Type: ";
+        String type = pay + (word.isBlank() ? "" : word.trim() + " ");
         // with no set raise any higher amount will do, and a rounded example could be too low
         if (core.live && core.bids > 0 && increment <= 0) return type + "more than " + Money.format(core.top) + ".";
         return type + Money.format(core.live ? core.next() : minimum).replace("$", "").toLowerCase(Locale.ROOT);
@@ -363,6 +398,7 @@ final class AuctionHost {
             next = core.bids > 0 && core.increment <= 0 ? "Next: over " + Money.format(core.top)
                     : "Next bid " + Money.format(core.next());
             part = Math.min(1, left / (double) Math.max(1, core.length));
+            if (now - noteAt < 5000) who = note;
         } else {
             price = "$2.5M";
             who = "Top bidder here";
@@ -941,7 +977,7 @@ final class AuctionHost {
             fromChat = true; // the page that changed these has gone, so bids always come from chat
             favs.clear();
             for (String id : p.getProperty("favs", "").split(",")) if (!id.isEmpty()) favs.add(id);
-            fromPay = false; // payment bids needed the History page to pay losers back
+            fromPay = true; // being paid is a bid; who to pay back is listed in chat when it ends
             fromStream = Boolean.parseBoolean(p.getProperty("fromStream", "false"));
             word = p.getProperty("word", "bid");
             increment = Double.parseDouble(p.getProperty("increment", "0"));

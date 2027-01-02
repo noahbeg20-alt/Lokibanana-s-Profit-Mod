@@ -5,8 +5,6 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.entity.player.PlayerModelType;
-import net.minecraft.world.entity.player.PlayerSkin;
 import org.joml.Matrix3x2f;
 
 import java.util.ArrayList;
@@ -84,6 +82,7 @@ final class Scene3D {
     private final double screenX, screenY;
     private double cosY, sinY, cosP, sinP, zoom, lookX, lookY, lookZ;
     private int figures; // players in this picture
+    boolean stillHeads; // for a fitting, so that hats stay where they were put
     private int haze; // the colour far things fade into, taken from the sky; 0 for none
     private double lens; // how far back the eye is for true perspective; 0 keeps far things full size
     private final List<Item> items = new ArrayList<>();
@@ -172,7 +171,9 @@ final class Scene3D {
         } else { // darken the picture itself, so see-through pixels stay clear
             int red = (int) (255 * Math.min(1, 0.62 + 0.42 * sun)), green = (int) (255 * Math.min(1, 0.62 + 0.38 * sun));
             int blue = (int) (255 * Math.min(1, 0.70 + 0.28 * sun));
-            g.blit(RenderPipelines.GUI_TEXTURED, texture, 0, 0, u, v, w, h, tw, th, 64, 64,
+            boolean sheet = texture.equals(Looks.SHEET);
+            g.blit(RenderPipelines.GUI_TEXTURED, texture, 0, 0, u, v, w, h, tw, th, sheet ? 512 : 64,
+                    sheet ? 384 : 64,
                     0xFF000000 | red << 16 | green << 8 | blue);
         }
         g.pose().popMatrix();
@@ -280,40 +281,112 @@ final class Scene3D {
             g.fillGradient(left, foot - 46, right, foot, 0x00000000, 0x40000000);
             right = left;
         }
-        Font font = Minecraft.getInstance().font;
-        for (Label l : labels) {
+        if (!game) names(); // a game draws its names once, at the very end of the frame
+    }
+
+    boolean game; // set for the minigames: real or stand-in skins, and a name over every head
+    boolean named = true; // off while drawing bodies and the boss
+    private final java.util.Map<String, double[]> heads = new java.util.LinkedHashMap<>();
+    private static final java.util.Map<String, Double> LIFTS = new java.util.HashMap<>();
+
+    /** Every name, the same size, just above its owner's head; crowded ones stack up instead of overlapping. */
+    void names() {
+        Minecraft mc = Minecraft.getInstance();
+        Font font = mc.font;
+        java.util.Map<String, Label> asked = new java.util.LinkedHashMap<>();
+        for (Label l : labels) asked.put(l.text, l);
+        List<Label> all = new ArrayList<>();
+        for (java.util.Map.Entry<String, double[]> head : heads.entrySet()) {
+            Label l = asked.remove(head.getKey());
+            double[] at = head.getValue();
+            if (l == null) all.add(new Label(head.getKey(), at, 0xFFFFFFFF, false, 0));
+            else { // a winner's name sits above their crown
+                double lift = l.color == 0xFFFFD700 ? 9 * at[2] : 0;
+                all.add(new Label(l.text, new double[]{at[0], at[1] - lift}, l.color, l.warn, l.rank));
+            }
+        }
+        all.addAll(asked.values()); // signs that aren't over anybody, such as heights
+        labels.clear();
+
+        double gui = mc.getWindow().getGuiScale();
+        double want = heads.size() <= 14 ? 0.8 : heads.size() <= 30 ? 0.67 : 0.55;
+        float scale = (float) Math.min(1, Math.max(2, Math.round(want * gui)) / gui); // whole pixels, so it's sharp
+        // those that matter most choose their place first, then whoever was showing already, so none flicker
+        all.sort(Comparator.<Label>comparingInt(l -> l.color == 0xFFFFD700 || l.rank > 0 ? 0 : l.warn ? 1 : 2)
+                .thenComparingInt(l -> LIFTS.containsKey(l.text) ? 0 : 1).thenComparing(l -> l.text));
+        List<double[]> taken = new ArrayList<>();
+        java.util.Set<String> shown = new java.util.HashSet<>();
+        for (Label l : all) {
+            int half = font.width(l.text) / 2;
+            int from = -half - 2 - (l.rank > 0 ? 11 : l.warn ? 17 : 0), to = half + 3;
+            double tall = 11 * scale;
+            int row = -1;
+            for (int k = 0; k < 4 && row < 0; k++) {
+                double top = l.at[1] - 1 - tall * (k + 1);
+                double x0 = l.at[0] + from * scale, x1 = l.at[0] + to * scale;
+                boolean free = true;
+                for (double[] t : taken) free &= x1 <= t[0] || x0 >= t[2] || top + tall <= t[1] + 0.5 || top >= t[3] - 0.5;
+                if (free) {
+                    row = k;
+                    taken.add(new double[]{x0, top, x1, top + tall});
+                }
+            }
+            if (row < 0) continue; // no room this frame; it comes back as soon as they move apart
+            shown.add(l.text);
+            double lift = LIFTS.getOrDefault(l.text, (double) row);
+            lift += (row - lift) * 0.6;
+            LIFTS.put(l.text, lift);
+            float px = (float) (Math.round(l.at[0] * gui) / gui);
+            float py = (float) (Math.round((l.at[1] - 1 - tall * (lift + 1)) * gui) / gui);
             g.pose().pushMatrix();
-            g.pose().translate((float) l.at[0], (float) l.at[1] - 5);
-            g.pose().scale(0.5F, 0.5F);
-            int half0 = font.width(l.text) / 2;
-            int back = l.rank == 1 ? 0xF0FFCE28 : 0x90000000; // a see-through black box behind the name
-            int left = -half0 - 3 - (l.rank > 0 ? 11 : 0);
-            g.fill(left, -2, half0 + 4, 10, back);
-            g.fill(left + 1, -3, half0 + 3, -2, back);
-            g.fill(left + 1, 10, half0 + 3, 11, back);
+            g.pose().translate(px, py + 2 * scale);
+            g.pose().scale(scale, scale);
+            int back = l.rank == 1 ? 0xF0FFCE28 : 0x80000000; // a see-through black box behind the name
+            g.fill(-half - 2 - (l.rank > 0 ? 11 : 0), -2, half + 3, 9, back);
             if (l.rank > 0) {
                 int badge = l.rank == 1 ? 0xFF3A2A00 : l.rank == 2 ? 0xFFD8DCE8 : 0xFFE09050;
-                g.fill(left + 1, -1, left + 10, 9, badge);
-                g.drawString(font, String.valueOf(l.rank), left + 3, 0, l.rank == 1 ? 0xFFFFE27A : 0xFF17181C, false);
+                g.fill(-half - 12, -1, -half - 3, 8, badge);
+                g.drawString(font, String.valueOf(l.rank), -half - 10, 0, l.rank == 1 ? 0xFFFFE27A : 0xFF17181C, false);
             }
             if (l.rank == 1) { // the crown
                 for (int k = -1; k <= 1; k++) g.fill(k * 6 - 2, -13 + Math.abs(k) * 2, k * 6 + 2, -8, 0xFFFFCE28);
                 g.fill(-8, -9, 8, -5, 0xFFFFCE28);
             }
-            g.drawString(font, l.text, -half0, 0, l.rank == 1 ? 0xFF1A1400 : l.color, false);
+            g.drawString(font, l.text, -half, 0, l.rank == 1 ? 0xFF1A1400 : l.color, false);
             if (l.warn) {
-                int mid = -font.width(l.text) / 2 - 11;
-                for (int row = 0; row < 14; row++) { // dark rim, then the yellow triangle
-                    int half = row * 2 / 3 + 1;
-                    g.fill(mid - half - 1, row - 3, mid + half + 1, row - 2, 0xFF1A1400);
-                    if (row > 1 && row < 13) g.fill(mid - half + 1, row - 3, mid + half - 1, row - 2, 0xFFFFD400);
+                int mid = -half - 10;
+                for (int r = 0; r < 11; r++) { // dark rim, then the yellow triangle
+                    int wide = r * 2 / 3 + 1;
+                    g.fill(mid - wide - 1, r - 2, mid + wide + 1, r - 1, 0xFF1A1400);
+                    if (r > 1 && r < 10) g.fill(mid - wide + 1, r - 2, mid + wide - 1, r - 1, 0xFFFFD400);
                 }
-                g.fill(mid - 1, 1, mid + 1, 6, 0xFF1A1400);
-                g.fill(mid - 1, 7, mid + 1, 9, 0xFF1A1400);
+                g.fill(mid - 1, 1, mid + 1, 5, 0xFF1A1400);
+                g.fill(mid - 1, 6, mid + 1, 7, 0xFF1A1400);
             }
             g.pose().popMatrix();
         }
-        labels.clear();
+        LIFTS.keySet().retainAll(shown);
+        heads.clear();
+    }
+
+    /** One flat piece of something worn, sorted in with the player wearing it. */
+    void piece(Pose p, WearShapes.Piece q) {
+        float[] v = q.v();
+        double[] x = new double[4], y = new double[4];
+        double near = 0;
+        for (int i = 0; i < 4; i++) {
+            double[] at = p.at(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]);
+            double[] on = project(at[0], at[1], at[2]);
+            x[i] = on[0] * 2;
+            y[i] = on[1] * 2;
+            near += on[2] / 4;
+        }
+        items.add(new Item(near, () -> {
+            g.pose().pushMatrix();
+            g.pose().scale(0.5F, 0.5F); // drawn in half pixels, for smoother edges
+            Cosmetics.fill(g, x, y, q.color());
+            g.pose().popMatrix();
+        }));
     }
 
     /**
@@ -339,9 +412,9 @@ final class Scene3D {
      * their fists when they cheer and flail all over when they've been sent flying.
      */
     private void player(String name, Pose p, double walk, double raise, int lost, boolean lively) {
-        PlayerSkin skin = Popups.skinOf(Minecraft.getInstance(), name);
-        Identifier t = skin.body().texturePath();
-        int arm = skin.model() == PlayerModelType.SLIM ? 3 : 4;
+        Looks.Look look = Looks.of(name, game);
+        Looks.Look t = look;
+        int arm = look.slim() ? 3 : 4;
         double[] feet = p.at(0, 0, 0), crown = p.at(0, 32, 0);
         double tall = Math.sqrt(Math.pow(crown[0] - feet[0], 2) + Math.pow(crown[1] - feet[1], 2)
                 + Math.pow(crown[2] - feet[2], 2)) * zoom; // height on screen
@@ -364,9 +437,13 @@ final class Scene3D {
         Pose base = p.move(0, bob, 0);
         Pose upper = !running ? base
                 : base.move(0, 12, 0).turnX(0.2).turnY(walk * 0.22).move(0, -12, 0); // leaning into the run
+        if (game && named) { // the name hangs from wherever the head really is this frame
+            double[] mid = upper.at(0, 28, 0), on = project(mid[0], mid[1], mid[2]);
+            heads.put(name, new double[]{on[0], on[1] - 5.5 * tall / 32, tall / 32});
+        }
         items.add(new Item(depth(p, 0, 16, 0), () -> {
             // the extra layers and bending joints cost more, so a big crowd only gets them up close
-            boolean fine = tall >= (figures > 20 ? 34 : 18);
+            boolean fine = tall >= (figures > 30 ? 30 : 18);
             List<Item> parts = new ArrayList<>();
             limb(parts, base, t, -2, 12, stride, -4, 0, 2, 0, 16, 0, 32, 4, fine,
                     tumbling ? 0.9 + Math.sin(beat * 13) * 0.6 : Math.max(0, walk) * 1.7);   // right leg
@@ -395,7 +472,7 @@ final class Scene3D {
                 skinBox(upper, -4, 12, -2, 4, 24, 2, t, 16, 16, 8, 4, 12, 0);
                 if (fine) skinBox(upper, -4.25, 11.75, -2.25, 4.25, 24.25, 2.25, t, 16, 32, 8, 4, 12, 0); // jacket
             }));
-            Pose head = upper.move(0, 24, 0)
+            Pose head = stillHeads ? upper : upper.move(0, 24, 0)
                     .turnY(tumbling ? Math.sin(beat * 9) * 0.7 : Math.sin(clock) * (running ? 0.15 : 0.5))
                     .turnX(running ? -0.16 : cheering ? -0.25 : Math.sin(clock * 1.7) * 0.1)
                     .move(0, -24, 0); // looking about
@@ -412,8 +489,11 @@ final class Scene3D {
      * A box wearing part of the skin. (u, v) is where that part starts in the picture and w, d, h its size
      * there; down skips rows of the sides, for the lower half of an arm or leg.
      */
-    private void skinBox(Pose p, double x0, double y0, double z0, double x1, double y1, double z1, Identifier t,
+    private void skinBox(Pose p, double x0, double y0, double z0, double x1, double y1, double z1, Looks.Look look,
                          int u, int v, int w, int d, int h, int down) {
+        Identifier t = look.texture();
+        u += look.u();
+        v += look.v();
         int side = v + d + down;
         face(p.at(x0, y1, z1), p.at(x1, y1, z1), p.at(x0, y0, z1), 0, t, u + d, side, w, h);
         face(p.at(x0, y1, z0), p.at(x0, y1, z1), p.at(x0, y0, z0), 0, t, u, side, d, h);
@@ -427,7 +507,7 @@ final class Scene3D {
      * An arm or leg hanging from (x, y) that can swing forwards and back. Up close it bends at the elbow or
      * knee and wears its outer layer, whose place in the picture is (ou, ov).
      */
-    private void limb(List<Item> parts, Pose p, Identifier t, double x, double y, double angle, double from,
+    private void limb(List<Item> parts, Pose p, Looks.Look t, double x, double y, double angle, double from,
                       double to, double half, int u, int v, int ou, int ov, int width, boolean fine, double bend) {
         Pose q = p.move(x, y, 0).turnX(angle).move(-x, -y, 0);
         double top = y == 12 ? 12 : 24, bottom = top - 12, joint = top - 6;
@@ -452,9 +532,9 @@ final class Scene3D {
      * the ground) and reach lifts the right hand: about 1 rests on a lap, 2.3 is at the mouth.
      */
     void sitting(String name, Pose p, double knee, double reach) {
-        PlayerSkin skin = Popups.skinOf(Minecraft.getInstance(), name);
-        Identifier t = skin.body().texturePath();
-        int arm = skin.model() == PlayerModelType.SLIM ? 3 : 4;
+        Looks.Look look = Looks.of(name, game);
+        Looks.Look t = look;
+        int arm = look.slim() ? 3 : 4;
         for (int side = -1; side <= 1; side += 2) {
             int u = side < 0 ? 0 : 16, v = side < 0 ? 16 : 48;
             double from = side < 0 ? -4 : 0, to = from + 4;
@@ -479,9 +559,9 @@ final class Scene3D {
 
     /** The Orange Justice dance: arms swinging across in front and behind, knees going in and out. */
     void orangeJustice(String name, Pose p, double t) {
-        PlayerSkin skin = Popups.skinOf(Minecraft.getInstance(), name);
-        Identifier tex = skin.body().texturePath();
-        int arm = skin.model() == PlayerModelType.SLIM ? 3 : 4;
+        Looks.Look look = Looks.of(name, game);
+        Looks.Look tex = look;
+        int arm = look.slim() ? 3 : 4;
         double swing = Math.sin(t * 8), pass = Math.cos(t * 8), knees = Math.sin(t * 16) * 0.16 + 0.1;
         Pose hips = p.move(swing * 1.8, -Math.abs(pass) * 0.6, 0);
         for (int side = -1; side <= 1; side += 2) {
@@ -508,9 +588,9 @@ final class Scene3D {
 
     /** A player on their feet: stepping from foot to foot, looking about and waving their right arm. */
     void waving(String name, Pose p, double step, double wave) {
-        PlayerSkin skin = Popups.skinOf(Minecraft.getInstance(), name);
-        Identifier t = skin.body().texturePath();
-        int arm = skin.model() == PlayerModelType.SLIM ? 3 : 4;
+        Looks.Look look = Looks.of(name, game);
+        Looks.Look t = look;
+        int arm = look.slim() ? 3 : 4;
         for (int side = -1; side <= 1; side += 2) {
             int u = side < 0 ? 0 : 16, v = side < 0 ? 16 : 48;
             double from = side < 0 ? -4 : 0;
@@ -534,7 +614,7 @@ final class Scene3D {
 
     /** Just their head, for very big crowds. */
     void head(String name, Pose p) {
-        Identifier t = Popups.skinOf(Minecraft.getInstance(), name).body().texturePath();
+        Looks.Look t = Looks.of(name, game);
         items.add(new Item(depth(p, 0, 4, 0), () ->
                 skinBox(p, -4, 0, -4, 4, 8, 4, t, 0, 0, 8, 8, 8, 0)));
     }

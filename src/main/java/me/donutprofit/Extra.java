@@ -443,7 +443,7 @@ final class Extra {
     // ---------------------------------------------------------------- the dangers
 
     /** The thing itself, standing at (x, y, z). dir is the way it is heading, -1 or 1. */
-    private static void thing(int game, double x, double y, double z, double dir) {
+    static void thing(int game, double x, double y, double z, double dir) {
         double spin = now / 90.0;
         switch (game) {
             case 24 -> { // train

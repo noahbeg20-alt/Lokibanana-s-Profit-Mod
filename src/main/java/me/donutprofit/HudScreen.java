@@ -47,13 +47,13 @@ final class HudScreen extends Screen {
         Auctions.hud(g, true);
         AuctionHost.hud(g, true);
         if (Settings.hud) DonutProfit.drawCard(g, mc);
-        for (int i = 0; i < 4; i++) Overlay.hud(g, i);
+        for (int i = 0; i < Overlay.NAMES.length; i++) Overlay.hud(g, i);
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
         if (event.button() == 0) {
-            for (int i = 10; i >= 0; i--) {
+            for (int i = 21; i >= 0; i--) {
                 int[] b = box(i);
                 if (b != null && event.x() >= b[0] && event.x() < b[0] + b[2]
                         && event.y() >= b[1] && event.y() < b[1] + b[3]) {
@@ -69,6 +69,7 @@ final class HudScreen extends Screen {
 
     private int[] box(int which) {
         if (which < 4) return Overlay.box(which, width, height);
+        if (which > 10) return Overlay.box(which - 7, width, height); // 11 to 21: the extra small HUDs
         if (which == 5) return Giveaway.box(width, height);
         if (which == 6) return Popups.box(width, height);
         if (which == 7) return Settings.music && Settings.lyricsHud ? Lyrics.box(width, height) : null;
@@ -110,8 +111,9 @@ final class HudScreen extends Screen {
             Settings.popX = x;
             Settings.popY = y;
         } else {
-            Settings.smallX[dragging] = x;
-            Settings.smallY[dragging] = y;
+            int small = dragging < 4 ? dragging : dragging - 7;
+            Settings.smallX[small] = x;
+            Settings.smallY[small] = y;
         }
         return true;
     }

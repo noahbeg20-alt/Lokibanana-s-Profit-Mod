@@ -48,6 +48,18 @@ final class Payments {
     private static final Pattern BOUGHT = line("You bought .+? for " + AMOUNT);
     private static final Pattern SOLD = line(NAME + " bought your .+? for " + AMOUNT);
 
+    // /sell: either a sentence about it, or (just after using /sell) a line that is only the money
+    private static final Pattern SOLD_ITEMS = line("(?:You (?:have )?sold|Sold) [^$]+? for \\+?" + AMOUNT);
+    private static final Pattern EARNED = Pattern.compile(
+            "^(?:SELL\\s*[»:|-]?\\s*)?\\+?\\s?" + AMOUNT + "!?(?: \\([^)]*\\))?$", Pattern.CASE_INSENSITIVE);
+    private long sellAt, saleAt;
+    private double saleAmount;
+    private boolean saleSentence;
+
+    void selling() {
+        sellAt = System.currentTimeMillis();
+    }
+
     private static final String SMALL = "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡʏᴢ", PLAIN = "abcdefghijklmnopqrstuvwyz";
 
     /** Colour codes, icons and small capital letters taken out, so the words can be read. */
@@ -64,7 +76,16 @@ final class Payments {
         return out.toString().replaceAll("\\s+", " ").trim();
     }
 
-    record Event(double amount, long time) {}
+    record Event(double amount, long time, double tax) {}
+
+    double taxTotal;
+
+    /** Tax paid on /pay after the given time. */
+    double taxSince(long time) {
+        double total = 0;
+        for (int i = events.size() - 1; i >= 0 && events.get(i).time() > time; i--) total += events.get(i).tax();
+        return total;
+    }
 
     final List<Event> events = new ArrayList<>();
     private final Map<String, Person> people = new HashMap<>();
@@ -77,7 +98,8 @@ final class Payments {
             for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
                 try {
                     String[] p = line.split(",");
-                    apply(p[0], Double.parseDouble(p[1]), p.length > 2 ? Long.parseLong(p[2]) : 0);
+                    apply(p[0], Double.parseDouble(p[1]), p.length > 2 ? Long.parseLong(p[2]) : 0,
+                            p.length > 3 ? Double.parseDouble(p[3]) : 0);
                 } catch (RuntimeException ignored) {
                     // skip a damaged line
                 }
@@ -109,7 +131,7 @@ final class Payments {
         if (text.equals(lastSeen) && actionBar != lastBar && now - lastAt < 2000) return;
         if (actionBar && text.equals(lastSeen) && now - lastAt < 5000) return; // the bar is resent while it shows
 
-        double amount;
+        double amount, tax = 0;
         String name;
         Matcher m = first(GOT, text);
         if (m != null) {
@@ -118,6 +140,16 @@ final class Payments {
         } else if ((m = AWAY.matcher(text)).find()) {
             name = "";
             amount = value(m.group("amount"), m.group("unit"));
+        } else if ((m = SOLD_ITEMS.matcher(text)).find()
+                || now - sellAt < 600_000 && (m = EARNED.matcher(text)).find()) {
+            name = "";
+            amount = value(m.group("amount"), m.group("unit"));
+            boolean sentence = m.pattern() == SOLD_ITEMS;
+            // one sale can be announced twice, in words and as a bare amount: count it once
+            if (sentence != saleSentence && amount == saleAmount && now - saleAt < 3000) return;
+            saleSentence = sentence;
+            saleAmount = amount;
+            saleAt = now;
         } else if ((m = BOUGHT.matcher(text)).find()) {
             name = "";
             amount = -value(m.group("amount"), m.group("unit"));
@@ -127,7 +159,8 @@ final class Payments {
         } else if ((m = first(SENT, text)) != null) {
             name = m.group("name");
             amount = value(m.group("amount"), m.group("unit"));
-            if (m.group("tax") != null) amount += value(m.group("tax"), m.group("taxunit"));
+            if (m.group("tax") != null) tax = value(m.group("tax"), m.group("taxunit"));
+            amount += tax;
             amount = -amount;
         } else {
             note("NOT counted: " + text);
@@ -137,7 +170,7 @@ final class Payments {
         lastSeen = text;
         lastAt = now;
         lastBar = actionBar;
-        record(name, amount);
+        record(name, amount, tax);
     }
 
     /** For /profit debug: what came in with a $ in it, and what was made of it. */
@@ -162,8 +195,8 @@ final class Payments {
         return list;
     }
 
-    private void record(String name, double amount) {
-        save(name, amount);
+    private void record(String name, double amount, double tax) {
+        save(name, amount, tax);
         DonutProfit.paymentMoved(amount);
         if (amount > 0) {
             if (!name.isEmpty()) AuctionHost.paid(name, amount);
@@ -172,19 +205,20 @@ final class Payments {
         }
     }
 
-    private void save(String name, double amount) {
+    private void save(String name, double amount, double tax) {
         long time = System.currentTimeMillis();
-        apply(name, amount, time);
+        apply(name, amount, time, tax);
         try {
-            Files.writeString(file, name + "," + amount + "," + time + "\n", StandardCharsets.UTF_8,
+            Files.writeString(file, name + "," + amount + "," + time + "," + tax + "\n", StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException e) {
             e.printStackTrace();
         }
     }
 
-    private void apply(String name, double amount, long time) {
-        events.add(new Event(amount, time));
+    private void apply(String name, double amount, long time, double tax) {
+        events.add(new Event(amount, time, tax));
+        taxTotal += tax;
         if (name.isEmpty()) return; // trades count towards profit but aren't a player in the list
         Person p = people.computeIfAbsent(name.toLowerCase(Locale.ROOT), k -> new Person());
         p.name = name;

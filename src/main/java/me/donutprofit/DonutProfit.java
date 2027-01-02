@@ -78,6 +78,32 @@ public class DonutProfit implements ClientModInitializer {
     static double sessionProfit() {
         return payments(Minecraft.getInstance()).since(sessionTime);
     }
+    private static double countFrom, countTo, countTime;
+    private static long countStart, countSession = -1;
+
+    /** The profit as the card shows it: after a payment it ticks up (or down) over one to three seconds. */
+    static double shownProfit() {
+        double real = sessionProfit();
+        long now = System.currentTimeMillis();
+        if (countSession != sessionTime) { // first look, or just reset: no counting
+            countSession = sessionTime;
+            countFrom = countTo = real;
+            countTime = 0;
+        }
+        double u = countTime <= 0 ? 1 : Math.min(1, (now - countStart) / countTime);
+        double shown = countFrom + (countTo - countFrom) * (1 - (1 - u) * (1 - u));
+        if (real != countTo) {
+            double size = Math.abs(real - shown);
+            countFrom = shown;
+            countTo = real;
+            countStart = now;
+            // 1M takes about a second, 100M two, a billion or more three
+            countTime = 1000 * Math.max(1, Math.min(3, 1 + (Math.log10(Math.max(1, size)) - 6) * 0.6));
+            return shown;
+        }
+        return shown;
+    }
+
     private static Double candidate;
     private static int stableTicks;
     private static boolean openGraph;
@@ -137,6 +163,11 @@ public class DonutProfit implements ClientModInitializer {
         });
 
         ClientSendMessageEvents.ALLOW_COMMAND.register(DonutProfit::payGuard);
+        ClientSendMessageEvents.COMMAND.register(command -> { // so the money from a sale is recognised
+            if (command.toLowerCase(Locale.ROOT).startsWith("sell") && onDonut(Minecraft.getInstance())) {
+                payments(Minecraft.getInstance()).selling();
+            }
+        });
 
         ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
             receive(message, overlay);
@@ -146,6 +177,16 @@ public class DonutProfit implements ClientModInitializer {
         ClientReceiveMessageEvents.GAME_CANCELED.register(DonutProfit::receive);
         ClientReceiveMessageEvents.CHAT.register((message, signed, sender, params, time) ->
                 onMessage(message.getString()));
+
+        // your own crosshair takes the place of the game's
+        HudElementRegistry.replaceElement(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.CROSSHAIR,
+                original -> (graphics, delta) -> {
+                    var options = Minecraft.getInstance().options;
+                    if (Settings.crosshair == 0) original.render(graphics, delta);
+                    else if (options.getCameraType().isFirstPerson()) {
+                        Extras.shape(graphics, graphics.guiWidth() / 2, graphics.guiHeight() / 2);
+                    }
+                });
 
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("donutprofit", "hud"),
                 (graphics, delta) -> {
@@ -202,7 +243,7 @@ public class DonutProfit implements ClientModInitializer {
         double amount = Double.parseDouble(m.group(2).replace(",", ""));
         int unit = "kmbt".indexOf(m.group(3).toLowerCase(java.util.Locale.ROOT));
         if (!m.group(3).isEmpty()) amount *= Math.pow(1000, unit + 1);
-        if (amount < Settings.payGuard * 1e6) return true;
+        if (amount < Settings.payGuard) return true;
         String same = command.trim().toLowerCase(java.util.Locale.ROOT);
         long now = System.currentTimeMillis();
         if (same.equals(guarded) && now - guardedAt < 10_000) {
@@ -344,6 +385,7 @@ public class DonutProfit implements ClientModInitializer {
         int top = cardTop(g.guiHeight(), cardHeight());
 
         long time = System.currentTimeMillis();
+        shownProfit(); // keep counting even while the other side is up
         boolean won = StreakCard.justWon();
         boolean streakSide = won || (time / 2000) % 2 == 0;
         long part = time % 2000;
@@ -382,9 +424,9 @@ public class DonutProfit implements ClientModInitializer {
         g.pose().translate(0F, slide);
         StreakCard.fade = fade;
         if (streakSide) {
-            StreakCard.draw(g, mc, w, sessionProfit());
+            StreakCard.draw(g, mc, w, shownProfit());
         } else {
-            double profit = sessionProfit();
+            double profit = shownProfit();
             int profitColor = profit < 0 ? Ui.RED : Ui.GREEN;
             String streak = String.valueOf(Settings.streak);
             g.drawString(mc.font, "PROFIT THIS SESSION", 10, 7, StreakCard.solid(0xFFDDDDDD));

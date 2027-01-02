@@ -104,6 +104,7 @@ final class MenuScreen extends Screen {
         MouseButtonEvent event = new MouseButtonEvent((raw.x() - width * (1 - zoom) / 2) / zoom,
                 (raw.y() - height * (1 - zoom) / 2) / zoom, raw.buttonInfo());
         if (event.button() == 0) {
+            clickX = event.x();
             for (Hit h : hits) {
                 if (event.x() >= h.x && event.x() < h.x + h.w && event.y() >= h.y && event.y() < h.y + h.h) {
                     Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(
@@ -224,10 +225,7 @@ final class MenuScreen extends Screen {
                     return v != null;
                 }));
 
-        button(g, x, y + 18, 30, "-", false, () -> volume(-10));
-        button(g, x + w - 30, y + 18, 30, "+", false, () -> volume(10));
-        button(g, x + 34, y + 18, w - 68, "Volume: " + Settings.volume + "%", false,
-                () -> askNumber("Volume", Settings.volume, 0, 100, v -> Settings.volume = v));
+        slider(g, x, y + 18, w, "Payment sound volume", Settings.volume, v -> Settings.volume = v, Sounds::play);
 
         int col = (w - 12) / 4;
         for (int i = 0; i < Sounds.ALL.length; i++) {
@@ -239,7 +237,10 @@ final class MenuScreen extends Screen {
                         Sounds.play(); // hear it as you pick
                     });
         }
-        button(g, x, y + 126, w, "Test Sound", false, Sounds::play);
+        int third = (w - 4) / 3;
+        button(g, x, y + 126, third, "Test Sound", false, Sounds::play);
+        slider(g, x + third + 4, y + 126, w - third - 4, "Emote music", Settings.emoteVolume,
+                v -> Settings.emoteVolume = v, null);
     }
 
     private void giveaway(GuiGraphics g, int x, int y, int w, float delta) {
@@ -327,10 +328,6 @@ final class MenuScreen extends Screen {
 
     private int gamesPage; // 24 games to a page
 
-    private static void gameVolume(int v) {
-        Settings.gameVolume = Math.clamp(v, 0, 100);
-        Settings.save();
-    }
 
     private void games(GuiGraphics g, int x, int y, int w) {
         int col = (w - 12) / 4;
@@ -358,10 +355,7 @@ final class MenuScreen extends Screen {
         } else {
             g.drawString(font, "Entries: " + Giveaway.entries.size(), x, y + 142, Ui.TEXT);
         }
-        button(g, x + 154, y + 138, 20, "-", false, () -> gameVolume(Settings.gameVolume - 10));
-        button(g, x + 176, y + 138, w - 292, "Game volume: " + Settings.gameVolume + "%", false,
-                () -> askNumber("Game volume", Settings.gameVolume, 0, 100, v -> gameVolume(v)));
-        button(g, x + w - 114, y + 138, 20, "+", false, () -> gameVolume(Settings.gameVolume + 10));
+        slider(g, x + 154, y + 138, w - 218, "Game volume", Settings.gameVolume, v -> Settings.gameVolume = v, null);
         if (Games.game >= 0) {
             button(g, x + w - 60, y + 138, 60, "Watch", false,
                     () -> Minecraft.getInstance().setScreen(new CinemaScreen(this)));
@@ -463,11 +457,6 @@ final class MenuScreen extends Screen {
                 }));
     }
 
-    private static void volume(int change) {
-        Settings.volume = Math.clamp(Settings.volume + change, 0, 100);
-        Settings.save();
-        Sounds.play();
-    }
 
     private void stats(GuiGraphics g, int x, int y, int w, int mouseX, int mouseY) {
         Payments payments = DonutProfit.payments(Minecraft.getInstance());
@@ -558,6 +547,56 @@ final class MenuScreen extends Screen {
         return true;
     }
 
+    private java.util.function.IntConsumer sliding; // the slider being dragged
+    private Runnable slid; // what to do when it is let go
+    private int slideX, slideW;
+    private double clickX;
+
+    /** A bar you click or drag along to pick anything from 0 to 100. */
+    private void slider(GuiGraphics g, int x, int y, int w, String name, int now,
+                        java.util.function.IntConsumer set, Runnable after) {
+        Ui.round(g, x, y, w, 14, Ui.CARD);
+        String text = name + " " + now + "%";
+        float shrink = Math.min(1F, (w * 0.55F - 8) / Math.max(1, font.width(text)));
+        g.pose().pushMatrix();
+        g.pose().translate(x + 5, y + 7 - 4 * shrink);
+        g.pose().scale(shrink, shrink);
+        g.drawString(font, text, 0, 0, Ui.TEXT, false);
+        g.pose().popMatrix();
+        int from = x + (int) (w * 0.55F) + 2, long_ = x + w - 8 - from, at = from + Math.round(long_ * now / 100F);
+        g.fill(from, y + 6, from + long_, y + 8, 0x66FFFFFF);
+        g.fill(from, y + 6, at, y + 8, 0xFF000000 | Ui.PURPLE);
+        Ui.round(g, at - 3, y + 3, 6, 8, Ui.TEXT);
+        hits.add(new Hit(from - 5, y, long_ + 10, 14, () -> {
+            sliding = set;
+            slid = after;
+            slideX = from;
+            slideW = long_;
+            slide(clickX);
+        }));
+    }
+
+    private void slide(double mouseX) {
+        sliding.accept(Math.clamp((int) Math.round((mouseX - slideX) * 100.0 / Math.max(1, slideW)), 0, 100));
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (sliding == null) return super.mouseDragged(event, dx, dy);
+        double zoom = Settings.menuScale / 100.0;
+        slide((event.x() - width * (1 - zoom) / 2) / zoom);
+        return true;
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (sliding == null) return super.mouseReleased(event);
+        sliding = null;
+        Settings.save();
+        if (slid != null) slid.run(); // hear how loud it is now
+        return true;
+    }
+
     void hit(int x, int y, int w, int h, Runnable action) {
         hits.add(new Hit(x, y, w, h, action));
     }
@@ -577,7 +616,16 @@ final class MenuScreen extends Screen {
     void button(GuiGraphics g, int x, int y, int w, String label, boolean on, Runnable action) {
         boolean hover = mouse[0] >= x && mouse[0] < x + w && mouse[1] >= y && mouse[1] < y + 14;
         Ui.round(g, x, y, w, 14, on ? Ui.PURPLE : hover ? Ui.PURPLE_HOVER : Ui.CARD);
-        g.drawString(font, label, x + (w - font.width(label)) / 2, y + 3, Ui.TEXT, false);
+        int wide = font.width(label);
+        if (wide > w - 4) { // squeeze a long name into its button
+            g.pose().pushMatrix();
+            g.pose().translate(x + 2, y + 3);
+            g.pose().scale((w - 4F) / wide, 1);
+            g.drawString(font, label, 0, 0, Ui.TEXT, false);
+            g.pose().popMatrix();
+        } else {
+            g.drawString(font, label, x + (w - wide) / 2, y + 3, Ui.TEXT, false);
+        }
         hits.add(new Hit(x, y, w, 14, action));
     }
 
@@ -647,7 +695,7 @@ final class MenuScreen extends Screen {
         int x = (width - w) / 2, y = (height - h) / 2;
         Ui.round(g, x, y, w, h, Ui.PANEL);
         logo(g, x + 38, y + 5);
-        int gap = Math.max(12, Math.min(15, (h - 72) / 7)); // tabs close up on a short menu
+        int gap = Math.max(12, Math.min(15, (h - 72) / 9)); // tabs close up on a short menu
 
         button(g, x + 6, y + 36, 52, "Home", tab == 0, () -> tab = 0);
         button(g, x + 6, y + 36 + gap * 1, 52, "Money", tab == 1, () -> tab = 1);
@@ -657,6 +705,8 @@ final class MenuScreen extends Screen {
         button(g, x + 6, y + 36 + gap * 3, 52, "Auctions", tab == 5, () -> tab = 5);
         button(g, x + 6, y + 36 + gap * 4, 52, "Music", tab == 6, () -> tab = 6);
         button(g, x + 6, y + 36 + gap * 5, 52, "Skins", tab == 7, () -> tab = 7);
+        button(g, x + 6, y + 36 + gap * 8, 52, "Cosmetics", tab == 9, () -> tab = 9);
+        button(g, x + 6, y + 36 + gap * 7, 52, "Extras", tab == 8, () -> tab = 8);
         button(g, x + 6, y + 36 + gap * 6, 52, "Style", tab == 3, () -> tab = 3);
         button(g, x + 6, y + h - 36, 52, "Settings", tab == 2, () -> tab = 2); // always at the bottom
         for (EditBox box : List.of(twitchBox, youtubeBox, commandBox)) {
@@ -674,6 +724,14 @@ final class MenuScreen extends Screen {
                 place(g, itemBox, at[0], at[1], at[2], delta);
             }
             AuctionMenu.draw(this, g, font, cx, y + 24, cw, y + h - 4, mouseX, mouseY);
+            return;
+        }
+        if (tab == 9) {
+            Cosmetics.draw(this, g, cx, y + 6, cw);
+            return;
+        }
+        if (tab == 8) {
+            Extras.draw(this, g, cx, y + 6, cw);
             return;
         }
         if (tab == 7) {
@@ -742,11 +800,14 @@ final class MenuScreen extends Screen {
             button(g, cx, y + 98, cw, "Menu Size: " + Settings.menuScale + "%", false,
                     () -> askNumber("Menu size %", Settings.menuScale, 40, 150, v -> Settings.menuScale = v));
             button(g, cx, y + 116, cw, Settings.payGuard == 0 ? "PayGuard: Off"
-                    : "PayGuard: ask before paying " + Settings.payGuard + "M or more", false,
-                    () -> askNumber("PayGuard limit in millions (0 = off)", Settings.payGuard, 0, 1_000_000,
-                            v -> {
+                    : "PayGuard: ask before paying " + Money.format(Settings.payGuard) + " or more", false,
+                    () -> ask("PayGuard: ask before paying this much (0 = off)", "Any amount, e.g. 500K, 250M or 2B",
+                            Money.format(Settings.payGuard).replace("$", ""), t -> {
+                                Double v = Values.money(t);
+                                if (v == null) return false;
                                 Settings.payGuard = v;
                                 Settings.save();
+                                return true;
                             }));
             return;
         }
@@ -754,14 +815,25 @@ final class MenuScreen extends Screen {
         List<History.Point> p = DonutProfit.graphPoints(Minecraft.getInstance());
         Double now = DonutProfit.current != null ? DonutProfit.current
                 : history.points.isEmpty() ? null : history.points.get(history.points.size() - 1).money();
-        double session = DonutProfit.sessionProfit();
+        double session = DonutProfit.shownProfit();
         long ms = System.currentTimeMillis() - DonutProfit.sessionTime;
         String perHour = ms < 60_000 ? "-" : Ui.signed(session * 3_600_000 / ms);
 
         // the box ends just under the skin, with the reset button below it
-        int skinH = Math.min(148, h - 34);
+        int skinH = Math.max(40, Math.min(112, h - 70)); // leaves room for the tax box
         skin(g, cx, y + 6, 84, skinH);
         button(g, cx, y + 10 + skinH, 84, "Reset Session", false, DonutProfit::resetSession);
+        Payments paid = DonutProfit.payments(Minecraft.getInstance());
+        int ty = y + 28 + skinH;
+        Ui.round(g, cx, ty, 84, 36, Ui.CARD);
+        g.drawString(font, "TAX PAID", cx + 5, ty + 3, Ui.DIM);
+        String[] names = {"Now", "Ever"};
+        double[] taxes = {paid.taxSince(DonutProfit.sessionTime), paid.taxTotal};
+        for (int i = 0; i < 2; i++) {
+            String v = taxes[i] > 0 ? "-" + Money.format(taxes[i]) : "$0";
+            g.drawString(font, names[i], cx + 5, ty + 14 + i * 10, Ui.TEXT);
+            g.drawString(font, v, cx + 79 - font.width(v), ty + 14 + i * 10, 0xFFFFFF55);
+        }
         cx += 88;
         cw -= 88;
         int half = (cw - 4) / 2;

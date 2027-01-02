@@ -42,7 +42,12 @@ public class CharacterMixin {
             require = 0)
     private void donutprofit$wear(LivingEntityRenderState state, PoseStack pose, SubmitNodeCollector out,
                                   CameraRenderState camera, CallbackInfo ci) {
+        boolean own = donutprofit$ownName(state);
         if (Skins.wear(state, pose, out, camera)) {
+            if (own) { // a mod skin replaces the whole player, so the name has to be sent by itself
+                out.submitNameTag(pose, state.nameTagAttachment, 0, state.nameTag, !state.isDiscrete,
+                        state.lightCoords, state.distanceToCameraSq, camera);
+            }
             ci.cancel();
             return;
         }
@@ -64,6 +69,22 @@ public class CharacterMixin {
                 pose.translate(0F, -0.9F, 0F);
             }
         }
+        me.donutprofit.Cosmetics.wear(state, pose, out);
+    }
+
+    /** The game never shows your own name. In third person we add it. True if it did. */
+    @Unique
+    private static boolean donutprofit$ownName(LivingEntityRenderState state) {
+        Minecraft mc = Minecraft.getInstance();
+        var player = mc.player;
+        if (player == null || player.isInvisible() || mc.options.hideGui || mc.options.getCameraType().isFirstPerson()
+                || mc.screen != null && !(mc.screen instanceof net.minecraft.client.gui.screens.ChatScreen)
+                || !(state instanceof AvatarRenderState avatar) || avatar.id != player.getId()) {
+            return false;
+        }
+        state.nameTag = player.getDisplayName();
+        state.nameTagAttachment = new net.minecraft.world.phys.Vec3(0, Skins.nameHeight(state.boundingBoxHeight), 0);
+        return true;
     }
 }
 

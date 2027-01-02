@@ -46,6 +46,7 @@ final class Giveaway {
 
     /** One entry per chat account and per IGN. */
     static void chat(int platform, String user, String text) {
+        ChatGames.chat(user, text);
         if (!running) return;
         String[] words = text.trim().split("\\s+");
         if (words.length < 2 || !words[0].equalsIgnoreCase(Settings.command.trim())) return;
@@ -143,11 +144,17 @@ final class Giveaway {
     /** Text centred on cx, as big as asked but never wider than the room. */
     private static void fit(GuiGraphics g, net.minecraft.client.gui.Font font, String text, float cx, float y,
                             float scale, int room, int color) {
-        float s = Math.min(scale, room / (float) Math.max(1, font.width(text)));
+        int wide = Math.max(1, font.width(text));
+        float s = Math.min(scale, room / (float) wide);
+        // whole screen pixels to each font pixel, or the letters come out ragged
+        float screen = (float) Minecraft.getInstance().getWindow().getGuiScale();
+        float crisp = Math.round(s * screen) / screen;
+        if (crisp * wide > room) crisp = (float) Math.floor(s * screen) / screen;
+        if (crisp > 0) s = crisp;
         g.pose().pushMatrix();
-        g.pose().translate(cx - font.width(text) * s / 2F, y);
+        g.pose().translate(Math.round((cx - wide * s / 2F) * screen) / screen, y);
         g.pose().scale(s, s);
-        g.drawString(font, text, 0, 0, color);
+        g.drawString(font, text, 0, 0, color, !dark(color)); // a shadow under dark letters only smears them
         g.pose().popMatrix();
     }
 

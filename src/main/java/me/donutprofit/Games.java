@@ -29,13 +29,19 @@ final class Games {
 
     static int game = -1;
     static boolean test; // try games with made-up names; nobody wins anything
-    private static boolean testing;
+    static boolean testing;
     static final int[] TEST_SIZES = {12, 25, 50, 100, 500};
     static int testPlayers = 50; // how many made-up names a test game gets
     private static final long INTRO = 3_000;
     private static long revealedAt;
-    private static final String[] SAMPLES = {"Steve", "Alex", "Lokibanana", "Notch", "Herobrine", "Creeper",
-            "Enderman", "Villager", "Piglin", "Warden", "Allay", "Axolotl"};
+    private static final String[] SAMPLES = {"xKaiPlays", "Mossy_", "NovaByte", "pixelRuby", "TheoMC", "zaraaa_",
+            "Finnick", "Milo_07", "JuniperYT", "Vexed", "CosmicOwl", "raz0r",
+            "Lumi", "DriftyDan", "sunnyskye", "Bracken", "ItzNoor", "frostfern",
+            "Orbit9", "MangoJay", "Quillz", "hazel_w", "TurboTod", "inkwell",
+            "Poppyy", "Rook", "Saffron_", "blu3jay", "Nimbus", "Tallow",
+            "EchoVale", "griffy", "Marlow", "PebblePie", "Sable", "Wren_",
+            "Dashiell", "Ozzy2k", "CinderCat", "Lokibanana", "yuki_chan", "Brambles",
+            "Kestrel", "Noodlez", "Aspen", "VoltVic", "Marigold", "Skipper"};
     private static List<String> names = List.of();
     private static int winner;
     private static long startAt, seed;
@@ -74,6 +80,24 @@ final class Games {
                 volume * Settings.gameVolume / 100F));
     }
 
+    static void sfx(String id, float pitch, float volume) {
+        sound(id, pitch, volume);
+    }
+
+    private static final Set<String> SAID = new HashSet<>();
+
+    /** A sound for a moment that only happens once in a game. */
+    static void once(String key, String id, float pitch, float volume) {
+        if (playing() && SAID.add(key)) sound(id, pitch, volume);
+    }
+
+    /** The same, for moments after the winner is out. */
+    static void after(String key, String id, float pitch, float volume) {
+        if (SAID.add(key)) sound(id, pitch, volume);
+    }
+
+    private static final List<String> GONE = new ArrayList<>(); // who is out, in order, to watch from the side
+
     private static void later(int ms, String id, float pitch, float volume) {
         if (QUEUE.size() < 60) QUEUE.add(new Later(System.currentTimeMillis() + ms, id, pitch, volume));
     }
@@ -83,10 +107,12 @@ final class Games {
         float low = 0.75F + Math.floorMod(key * 37, 30) / 100F; // no two sound quite the same
         sound("entity.player.attack.crit", low);
         sound("entity.player.hurt", low);
-        sound("entity.slime.squish", 0.6F);
         later(90, "entity.player.big_fall", 0.8F, 1F);
-        later(180, "block.honey_block.break", 0.6F, 1F);
-        later(320, "entity.slime.attack", 0.5F, 0.8F);
+        if (Settings.blood) { // the wet noises belong to the blood
+            sound("entity.slime.squish", 0.6F);
+            later(180, "block.honey_block.break", 0.6F, 1F);
+            later(320, "entity.slime.attack", 0.5F, 0.8F);
+        }
         later(450, "entity.player.death", low, 1F);
     }
 
@@ -124,6 +150,7 @@ final class Games {
         if (key >= 0 && key != Arena.winner && Arena.names != null && key < Arena.names.size()) {
             outName = Arena.names.get(key);
             outAt = now;
+            GONE.add(outName);
         }
         if (Settings.blood && SPLATS.size() < 20) SPLATS.add(new Splat(x, y, now, key));
     }
@@ -162,12 +189,35 @@ final class Games {
     private static void banner(GuiGraphics g, Font font, int x, int y, int w, int h) {
         if (outName == null || revealed || System.currentTimeMillis() - outAt > 2500) return;
         String rest = " has been eliminated";
-        int wide = Math.max(190, font.width(outName + rest) + 20);
-        int left = x + (w - wide) / 2, top = y + h - 32;
-        Ui.round(g, left, top, wide, 14, 0xF2000000);
-        int at = x + (w - font.width(outName + rest)) / 2;
-        g.drawString(font, outName, at, top + 3, 0xFFFFFFFF);
-        g.drawString(font, rest, at + font.width(outName), top + 3, 0xFFFF3B3B);
+        int wide = font.width(outName + rest) + 14;
+        g.pose().pushMatrix(); // small, and tucked at the bottom so it hides little of the game
+        g.pose().translate(x + w / 2F, y + h - 25);
+        g.pose().scale(0.65F, 0.65F);
+        Ui.round(g, -wide / 2, 0, wide, 14, 0xD0000000);
+        int at = -font.width(outName + rest) / 2;
+        g.drawString(font, outName, at, 3, 0xFFFFFFFF);
+        g.drawString(font, rest, at + font.width(outName), 3, 0xFFFF3B3B);
+        g.pose().popMatrix();
+    }
+
+    /** Everyone who is out watches from a row along the bottom, and jumps whenever another joins them. */
+    private static void gallery(GuiGraphics g, int x, int y, int w, int h) {
+        if (revealed || GONE.isEmpty()) return;
+        int count = Math.min(GONE.size(), 60);
+        double gap = Math.min(12, (w - 30.0) / count);
+        double since = (System.currentTimeMillis() - outAt) / 1000.0;
+        g.fillGradient(x + 1, y + h - 13, x + w - 1, y + h - 1, 0x60000000, 0xC0000000);
+        Scene3D watch = new Scene3D(g, x + 14, y + h - 2);
+        watch.game = true;
+        watch.camera(0, 0, 1, 0, 0, 0);
+        double size = Math.min(1.15, gap / 8.6);
+        for (int i = 0; i < count; i++) {
+            String who = GONE.get(GONE.size() - count + i);
+            double hop = since < 0.9 ? Math.abs(Math.sin(since * 10 + i * 0.7)) * 4 * (1 - since / 0.9) : 0;
+            watch.head(who, new Scene3D.Pose().move(i * gap, hop, 0).turnY(Math.sin(i * 1.7 + since) * 0.4)
+                    .scale(size, size, size));
+        }
+        watch.flush();
     }
 
     static void ko() {
@@ -184,6 +234,9 @@ final class Games {
         outName = null;
         HIT.clear();
         QUEUE.clear();
+        SAID.clear();
+        GONE.clear();
+        Cue.clear();
     }
 
     static boolean play(int which) {
@@ -199,6 +252,9 @@ final class Games {
         outName = null;
         HIT.clear();
         QUEUE.clear();
+        SAID.clear();
+        GONE.clear();
+        Cue.clear();
         testing = test;
         game = which;
         length = (Settings.gameLength > 0 ? Settings.gameLength : Arena.SECONDS[which]) * 1000L;
@@ -236,11 +292,22 @@ final class Games {
             sound(l.id, l.pitch, l.volume);
             it.remove();
         }
+        if (playing()) {
+            long left = startAt - time;
+            if (left > 0) once("count" + (left + 999) / 1000, "block.note_block.pling", 0.8F, 1F);
+            else if (left > -600) {
+                once("go", "block.note_block.pling", 1.6F, 1F);
+                once("start", "entity.firework_rocket.launch", 1F, 0.7F);
+            }
+        }
         if (playing() && System.currentTimeMillis() - startAt >= length) {
             revealed = true;
             revealedAt = System.currentTimeMillis();
             if (!testing) Giveaway.reveal(names.get(winner));
             sound("entity.player.levelup", 1F);
+            later(250, "ui.toast.challenge_complete", 1F, 0.9F);
+            later(700, "entity.firework_rocket.large_blast", 1F, 0.8F);
+            later(1100, "entity.firework_rocket.twinkle", 1F, 0.8F);
         }
     }
 
@@ -278,6 +345,7 @@ final class Games {
         g.fillGradient(x + 1, y + 1, x + w - 1, y + h - 1, 0xFF1B2140, 0xFF07080E);
         Arena.draw(g, x, y, w, h, game, names, winner, seed, p, done);
         blood(g, x, y);
+        gallery(g, x, y, w, h);
         banner(g, font, x, y, w, h);
         if (!revealed && now >= startAt && p < 0.06) { // GO!
             float big = (float) (4.5 - Arena.ease(p / 0.015) * 1.8);
@@ -286,6 +354,9 @@ final class Games {
             g.pose().scale(big, big);
             g.drawCenteredString(font, "GO!", 0, -4, 0xFFFFE030);
             g.pose().popMatrix();
+        }
+        if (!revealed && now >= startAt && now - startAt < 600) { // the stage fades up from black
+            g.fill(x + 1, y + 1, x + w - 1, y + h - 1, (int) (255 * (1 - (now - startAt) / 600.0)) << 24);
         }
         if (revealed) fireworks(g, x, y, w, h, now - revealedAt);
         if (revealed) {
@@ -341,7 +412,7 @@ final class Games {
         }
         g.drawCenteredString(font, title, width / 2, 7, 0xFFFFD700);
         float scale = Math.min((width - 12) / 340F, (height - 52) / 150F);
-        float zoom = Math.min(1F, 0.6F + (now - startAt) / 1500F); // the stage flies in
+        float zoom = 1F; // the stage stays put
         g.pose().pushMatrix();
         g.pose().translate(width / 2F, height / 2F);
         g.pose().scale(scale * zoom, scale * zoom);

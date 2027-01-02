@@ -104,7 +104,7 @@ final class ArenaTricks {
         double shake = 0;
         for (int i = 0; i < n; i++) {
             tops[i] = i == winner ? 72 : 10 + luck(i, 9) * 52;
-            if (level > tops[i] && level - tops[i] < 2.5) shake = 1;
+            if (level > tops[i] && level - tops[i] < 2.5) shake = 0;
         }
         s.sky(x, y, w, h, 0xFF14030A, 0xFF7A1D08, 0);
         s.skyline(x, y, w, 82, 0xFF2A0D12, 46, false);
@@ -143,9 +143,11 @@ final class ArenaTricks {
             else disc(bx, level + 0.4, bz, (t - 0.85) * 90, 0x80FFE060);
         }
 
+        if (p > 0.06 && p < 1) Games.once("pop" + (int) (p * 30), "block.lava.pop", 0.7F + (float) p * 0.5F, 0.8F);
         int alive = 0;
         for (int i = 0; i < n; i++) {
             double px = homeX(i), pz = homeZ(i), top = tops[i];
+            if (top <= level) Games.once("sizzle" + i, "block.lava.extinguish", 0.8F, 0.7F);
             double hw = 11 * size, hd = 10 * size;
             if (top > level) {
                 alive++;
@@ -215,6 +217,11 @@ final class ArenaTricks {
             grip = p > 0.835 ? 8 : 15;
         }
         boolean held = p >= 0.86;
+        if (p > 0 && p < 0.72) Games.once("motor" + (int) (p * 36), "block.piston.extend", 1.4F, 0.2F);
+        if (p > 0.34) Games.once("miss", "block.chain.place", 0.7F, 0.9F);
+        if (p > 0.74) Games.once("drop", "item.crossbow.loading_middle", 0.6F, 1F);
+        if (p > 0.835) Games.once("grab", "block.iron_door.close", 1.4F, 0.9F);
+        if (held) Games.once("got", "entity.item.pickup", 0.8F, 1F);
 
         s.sky(x, y, w, h, 0xFF1A0833, 0xFF431465, 0);
         Scenery.around(s, 8, now);
@@ -223,7 +230,7 @@ final class ArenaTricks {
             rect(sx + 5, y + 1, sx + 9, y + h, i % 2 == 0 ? 0x35FF4FD8 : 0x353CF0FF);
         }
         double drama = ease((p - 0.72) / 0.1) * (1 - ease((p - 0.9) / 0.1));
-        camera(Math.sin(p * 4) * 0.3, 0.45, 0.9 + drama * 0.15, cx * drama * 0.3, 44, 0,
+        camera(0, 0.45, 0.95, 0, 44, 0,
                 homeX(winner), 70, homeZ(winner));
         s.tiles(162, 80, 27, 0xFF8E4BC2, 0xFF6E329E, 0xFF35164E);
         for (int side = -1; side <= 1; side += 2) {
@@ -249,7 +256,9 @@ final class ArenaTricks {
 
         for (int i = 0; i < n; i++) {
             boolean up = i == winner && held;
-            double px = up ? cx : homeX(i), pz = up ? cz : homeZ(i);
+            // a held prize swings from the claw
+            double dangle = up && done == 0 ? Math.sin(now / 150.0) * 4 * (1 - ease((p - 0.9) / 0.1)) : 0;
+            double px = up ? cx + dangle : homeX(i), pz = up ? cz : homeZ(i);
             double py = up ? Math.max(0, reach - 34 * size) : 0;
             double near = Math.hypot(homeX(i) - cx, homeZ(i) - cz);
             boolean duck = !up && near < 30 && done == 0;
@@ -285,6 +294,9 @@ final class ArenaTricks {
     static void lottery() {
         double out = ease((p - 0.76) / 0.18);
         double chute = ease((p - 0.68) / 0.1);
+        if (p > 0 && p < 0.65) Games.once("blow" + (int) (p * 40), "block.bubble_column.bubble_pop", 0.8F, 0.9F);
+        if (chute > 0) Games.once("chute", "block.dispenser.dispense", 0.8F, 1F);
+        if (out > 0) Games.once("ball", "entity.chicken.egg", 0.7F, 1F);
         s.sky(x, y, w, h, 0xFF08102E, 0xFF1D2A66, 30);
         Scenery.around(s, 9, now);
         for (int i = 0; i < 5; i++) { // curtains either side
@@ -294,7 +306,7 @@ final class ArenaTricks {
             rect(x + w - (i + 1) * wide, y + 1, x + w - i * wide, y + h, shade);
         }
         double yaw = Math.sin(p * 7) * 0.35 * (1 - out);
-        camera(yaw, 0.32, 1.0 + ease((p - 0.6) / 0.15) * 0.08, 0, 52, 0, 0, 26, 112);
+        camera(yaw, 0.32, 1.02, 0, 52, 0, 0, 26, 112);
         double rx = Math.cos(yaw), rz = -Math.sin(yaw);
         drum(0, -2, 0, 96, 12, 0xFF3A4690, 0xFF252C60);
         drum(0, 5, 0, 48, 7, 0xFFE8B820, 0xFFA87C10);
@@ -385,6 +397,8 @@ final class ArenaTricks {
         double gap = Math.min(40, 304.0 / n), goal = (winner - (n - 1) / 2.0) * gap;
         double q = clamp(p / 0.9);
         double bx = ballX(q, goal), by = ballY(q);
+        if (q > 0 && q < 1) Games.once("peg" + (int) (q * 16), "block.note_block.hat", 0.8F + (float) q, 1F);
+        if (q >= 1) Games.once("cup", "block.wood.place", 0.8F, 1F);
         int over = (int) Math.max(0, Math.min(n - 1, Math.round(bx / gap + (n - 1) / 2.0)));
         s.sky(x, y, w, h, 0xFF060A24, 0xFF2A1250, 50);
         s.skyline(x, y, w, h - 1, 0xFF130E34, 90, true);
@@ -470,6 +484,11 @@ final class ArenaTricks {
             if (up[i] > up[leader]) leader = i;
         }
         double gap = Math.min(34, 290.0 / n);
+        if (p > 0 && p < 1) Games.once("rung" + (int) (p * 45), "block.ladder.step", 0.9F + (float) p * 0.3F, 1F);
+        if (p > 0.05 && p < 0.95 && Math.sin(p * 22 + luck(leader, 4) * 9) > 0.6) {
+            Games.once("rock" + (int) ((p * 22 + luck(leader, 4) * 9) / TAU), "block.stone.break", 0.7F, 1F);
+        }
+        if (p >= 1) Games.once("summit", "entity.player.levelup", 1.2F, 1F);
         double look = Math.max(38, up[leader] - 22);
         double high = clamp(look / 500);
         // the sky darkens to space the higher they get
@@ -565,6 +584,10 @@ final class ArenaTricks {
         double at = clamp((p - 0.06) / 0.88) * order.size();
         int gone = (int) at;
         int cols = cols(), rows = (n + cols - 1) / cols;
+        if (p > 0 && p < 0.05) Games.once("deal" + (int) (p * 160), "item.book.page_turn", 1.3F, 0.8F);
+        for (int k = 0; k <= gone && k < order.size(); k++) {
+            if (at - k > 0.6) Games.once("flip" + k, "item.book.page_turn", 0.7F, 1F);
+        }
         double cw = Math.min(46, 296.0 / cols), ch = Math.min(64, 128.0 / rows);
         double size = Math.min(1.15, Math.min(cw / 26, (ch - 8) / 36));
         double wx = (winner % cols - (cols - 1) / 2.0) * cw;
@@ -580,7 +603,7 @@ final class ArenaTricks {
         rect(x + 1, y + 1, x + w - 1, y + 4, 0xFFC9961A);
         rect(x + 1, y + h - 4, x + w - 1, y + h - 1, 0xFFC9961A);
         double tense = order.size() - at < 1.5 && done == 0 ? ease(1 - (order.size() - at - 0.5)) : 0;
-        camera(Math.sin(p * 4) * 0.26, 0.14, 1.0 + tense * 0.12, 0, 0, 0, wx, wy, 12);
+        camera(Math.sin(p * 4) * 0.26, 0.14, 1.05, 0, 0, 0, wx, wy, 12);
         // chips spinning at the sides
         for (int i = 0; i < 8; i++) {
             double side = i % 2 == 0 ? -1 : 1, cy = -55 + i / 2 * 36 + Math.sin(now / 500.0 + i) * 4;
@@ -596,6 +619,7 @@ final class ArenaTricks {
             boolean choosing = i == next && since > 0 && since < 0.6 && p > 0.06;
             double turned = k < 0 ? 0 : ease((since - 0.6) / 0.4);
             double px = (i % cols - (cols - 1) / 2.0) * cw, py = (rows - 1) / 2.0 * ch - i / cols * ch - ch * 0.35;
+            py += (1 - ease((p - i * 0.03 / n) / 0.025)) * 230; // dealt in from above, one after another
             double wobble = choosing ? Math.sin(now / 55.0) * 0.28 * since / 0.6 : 0;
             double pop = Math.sin(turned * Math.PI) * 18 + (choosing ? 6 : 0);
             if (i == winner && done > 0) pop = 14 * ease(done);
@@ -649,109 +673,408 @@ final class ArenaTricks {
                 + Math.cos(now / 800.0 + i * 1.3) * 3};
     }
 
-    /** On the ring that walks slowly round you. Anyone knocked out stays where it happened. */
-    private static double[] ring(int i, int[] out, int count) {
-        double until = out[i] < count ? 0.05 + (out[i] + HIT) / count * 0.91 : 0.96;
-        double turn = i * TAU / n + Math.min(p, until) * TAU * 0.8;
-        return new double[]{Math.sin(turn) * 150, Math.cos(turn) * 82};
+    /** The progress at which the k-th victim is hit. The first tenth belongs to the boss's entrance. */
+    private static double hitAt(int k, int count) {
+        return 0.1 + (k + HIT) / Math.max(1, count) * 0.84;
     }
 
+    /** Where a player is: moving about on their own until the moment they are caught. */
     private static double[] spot(int which, int i, int[] out, int count) {
-        return which == 0 ? ring(i, out, count) : place(i);
+        double seconds = Settings.gameLength > 0 ? Settings.gameLength : SECONDS[game];
+        double until = out[i] < count ? hitAt(out[i], count) : 0.96;
+        double at = Math.min(p, until) * seconds;
+        return new double[]{Crowd.x(i, at), Crowd.z(i, at)};
     }
 
     /** Where the boss stands to hit somebody: a little in from them, toward where it came from. */
     private static double[] reach(double[] v, double homeZ) {
         double dx = -v[0], dz = homeZ - v[1], far = Math.max(1, Math.hypot(dx, dz));
-        return new double[]{v[0] + dx / far * 38, v[1] + dz / far * 38};
+        return new double[]{v[0] + dx / far * 46, v[1] + dz / far * 46};
+    }
+
+    /** A ring of small blocks spreading over the floor. */
+    private static void wave(double cx, double cz, double radius, double size, int color) {
+        for (int k = 0; k < 28; k++) {
+            double turn = k / 28.0 * TAU;
+            s.box(cx + Math.cos(turn) * radius, 1 + size / 2, cz + Math.sin(turn) * radius * 0.65, size, size, size, color);
+        }
+    }
+
+    /** Pieces thrown out that fall, bounce once and come to rest. age is in seconds. */
+    private static void rubble(double cx, double cy, double cz, double age, int amount, double force, int color,
+                               int other, int salt) {
+        for (int k = 0; k < amount; k++) {
+            double turn = luck(k, salt) * TAU, out = force * (0.3 + luck(k, salt + 1));
+            double up = force * (0.6 + luck(k, salt + 2) * 1.6), size = 2.5 + luck(k, salt + 3) * 5;
+            double air = (up + Math.sqrt(up * up + 2 * 260 * Math.max(1, cy))) / 260;
+            double q = Math.min(age, air);
+            double py = cy + up * q - 130 * q * q;
+            if (age > air) py = size / 2 + Math.max(0, Math.sin((age - air) * 9)) * 9 * Math.max(0, 1 - (age - air) * 2.5);
+            double slide = q + Math.min(0.35, Math.max(0, age - air)) * 0.4;
+            s.box(cx + Math.cos(turn) * out * slide, Math.max(size / 2, py), cz + Math.sin(turn) * out * slide * 0.6,
+                    size, size, size, k % 2 == 0 ? color : other);
+        }
+    }
+
+    /** A jagged bolt from the sky. */
+    private static void bolt(double px, double pz, int salt, int color) {
+        double ox = 0;
+        for (int k = 0; k < 11; k++) {
+            double next = (luck(k, salt + (int) (now / 70)) - 0.5) * 26 * (k == 10 ? 0 : 1);
+            for (int j = 0; j < 3; j++) {
+                s.box(px + lerp(ox, next, j / 3.0), 210 - (k + j / 3.0) * 19, pz, 4, 8, 4, color);
+            }
+            ox = next;
+        }
+    }
+
+    /** Which of its three attacks the boss uses on the k-th victim: new ones arrive with each phase. */
+    private static int move(int k, int count) {
+        int phase = phase(k, count);
+        return phase == 1 ? 0 : phase == 2 ? (k % 2 == 0 ? 1 : 0) : (k % 3 == 0 ? 1 : 2);
+    }
+
+    private static int phase(int gone, int count) {
+        return count < 3 ? 1 : gone * 3 / count >= 2 ? 3 : gone * 3 / count >= 1 ? 2 : 1;
+    }
+
+    private static final String[][] MOVE_SOUND = {
+            {"entity.player.attack.sweep", "entity.ravager.roar", "item.trident.thunder"},
+            {"entity.iron_golem.attack", "entity.blaze.shoot", "block.lava.extinguish"},
+            {"item.trident.throw", "entity.vex.charge", "entity.warden.sonic_boom"}};
+    private static final String[] WARN_SOUND = {"block.beacon.power_select", "entity.blaze.ambient", "entity.vex.ambient"};
+    private static final String[] TITLE = {"THE KING OF THE ARENA", "BORN FROM THE LAVA LAKE", "HARVESTER OF SOULS"};
+
+    /** One attack, from warning to aftermath. since is seconds from the hit, negative while it is coming. */
+    private static void strike(int which, int type, double since, double lead, double[] v, double bx, double by,
+                               double bz, int salt) {
+        double come = clamp(1 + since / Math.min(0.55, lead)), after = Math.max(0, since);
+        double px = v[0], pz = v[1];
+        if (since < 0) { // always a warning under the feet first
+            double beat = 12 + Math.sin(now / 60.0) * 2;
+            wave(px, pz, beat + (-since) * 7, 2.4, 0xFFFF2030);
+            disc(px, 0.9, pz, beat, 0x70FF1020);
+        }
+        if (which == 0 && type == 0) { // a crescent of light cut from the sword
+            if (since < 0 && since > -0.55) {
+                double dx = px - bx, dz = pz - bz, far = Math.max(1, Math.hypot(dx, dz));
+                for (int k = -6; k <= 6; k++) {
+                    double bend = Math.abs(k) * Math.abs(k) * 0.35;
+                    double cx = bx + dx * come - dz / far * k * 4 - dx / far * bend;
+                    double cz = bz + dz * come + dx / far * k * 4 - dz / far * bend;
+                    s.box(cx, 24 + k * 1.6, cz, 5, 5, 5, Math.abs(k) < 3 ? 0xFFFFFFFF : 0xFF7AE8FF);
+                }
+            }
+            if (since >= 0 && since < 0.35) {
+                halo(px, 20, pz, 46, 0x9AF0FF, 1 - since / 0.35);
+            }
+        } else if (which == 0 && type == 1) { // the leaping slam: the shockwave
+            if (since >= 0 && since < 0.7) {
+                wave(px, pz, 8 + since * 130, 7 * (1 - since / 0.7) + 1, 0xFFFFD23F);
+                wave(px, pz, 4 + since * 80, 4 * (1 - since / 0.7) + 1, 0xFFFFF6C0);
+            }
+            if (since >= 0) rubble(px, 2, pz, after, 12, 60, 0xFF6A6478, 0xFF4A4456, salt);
+        } else if (which == 0) { // lightning called down
+            if (since > -0.12 && since < 0.3) {
+                bolt(px, pz, salt, 0xFFFFFFFF);
+                bolt(px + 9, pz + 4, salt + 7, 0xFF8AD0FF);
+                halo(px, 12, pz, 60, 0xC0E8FF, 1);
+            }
+            if (since >= 0) disc(px, 0.8, pz, 15, 0xA0101010);
+        } else if (which == 1 && type == 0) { // a stone fist from above
+            if (since > -0.55 && since < 0.9) {
+                double y = since < 0 ? 150 * (1 - come * come) + 14 : 14 + clamp((since - 0.5) / 0.4) * 160;
+                s.box(px, y + 10, pz, 30, 22, 26, 0xFF3A2A28);
+                s.box(px, y + 26, pz, 18, 14, 16, 0xFF271B1A);
+                for (int k = -1; k <= 1; k++) s.box(px + k * 9, y + 2, pz + 14, 7, 9, 5, 0xFF4A3634);
+                s.box(px, y + 12, pz + 13.5, 14, 2, 1, 0xFFFF8A18);
+            }
+            if (since >= 0 && since < 0.6) wave(px, pz, 14 + since * 90, 6 * (1 - since / 0.6) + 1, 0xFF6A4A40);
+            if (since >= 0) rubble(px, 3, pz, after, 14, 55, 0xFF3A2A28, 0xFFFF7A18, salt);
+        } else if (which == 1 && type == 1) { // a lava bomb lobbed in a high arc
+            if (since > -0.55 && since < 0) {
+                for (int k = 0; k < 6; k++) {
+                    double q = Math.max(0, come - k * 0.04);
+                    double big = 15 - k * 2.2;
+                    s.box(lerp(bx, px, q), lerp(by + 60, 10, q) + Math.sin(q * Math.PI) * 80, lerp(bz, pz, q), big, big,
+                            big, k == 0 ? 0xFF3A2A28 : k < 3 ? 0xFFFF8A18 : 0xFFFFD23F);
+                }
+            }
+            if (since >= 0) {
+                disc(px, 0.8, pz, Math.min(24, 8 + since * 60), 0xC0FF5A08);
+                if (since < 0.5) halo(px, 12, pz, 55, 0xFF8A18, 1 - since * 2);
+                rubble(px, 6, pz, after, 16, 50, 0xFFFF8A18, 0xFFFFD23F, salt);
+            }
+        } else if (which == 1) { // the floor erupts
+            if (since < 0) {
+                for (int k = 0; k < 6; k++) {
+                    double turn = k * TAU / 6 + salt;
+                    for (int j = 1; j < 5; j++) {
+                        double far = j * 5 * clamp(1 + since / lead);
+                        s.box(px + Math.cos(turn) * far, 1, pz + Math.sin(turn) * far * 0.6, 3, 1, 3, 0xFFFFB030);
+                    }
+                }
+            } else if (since < 1.1) {
+                double tall = 150 * ease(since / 0.18) * (1 - clamp((since - 0.6) / 0.5));
+                for (int k = 0; k * 11 < tall; k++) {
+                    double wide = 20 - k * 0.8 + Math.sin(now / 50.0 + k) * 3;
+                    s.box(px, k * 11 + 5, pz, wide, 12, wide * 0.6, k % 2 == 0 ? 0xFFFF6A10 : 0xFFFFC020);
+                }
+                halo(px, 30, pz, 70, 0xFF6A10, 1 - since);
+            }
+        } else if (type == 0) { // the scythe sweeps through
+            if (since > -0.3 && since < 0.2) {
+                double sweep = (since + 0.3) / 0.5;
+                for (int k = 0; k < 14; k++) {
+                    double turn = (sweep - k * 0.025) * Math.PI * 1.5 - 2.4;
+                    double big = 7 - k * 0.4;
+                    s.box(px + Math.cos(turn) * 34, 22 - k * 0.5, pz + Math.sin(turn) * 20, big, 3, big,
+                            k < 3 ? 0xFFFFFFFF : 0xFFB45CFF);
+                }
+            }
+        } else if (type == 1) { // three souls curving in
+            if (since > -0.55 && since < 0) {
+                for (int side = -1; side <= 1; side++) {
+                    for (int k = 0; k < 5; k++) {
+                        double q = Math.max(0, come - k * 0.05);
+                        double bend = Math.sin(q * Math.PI) * side * 60;
+                        double big = 9 - k * 1.5;
+                        s.box(lerp(bx, px, q) + bend, lerp(by + 55, 20, q) + Math.sin(q * Math.PI) * 25 * (1 - Math.abs(side)),
+                                lerp(bz, pz, q), big, big, big, k == 0 ? 0xFFE8D0FF : 0xFF8A3AE0);
+                    }
+                }
+            }
+            if (since >= 0 && since < 0.6) {
+                wave(px, pz, 6 + since * 60, 4 * (1 - since / 0.6) + 1, 0xFFB45CFF);
+                halo(px, 20 + since * 60, pz, 34, 0xC890FF, 1 - since / 0.6);
+            }
+        } else { // hands out of the ground
+            if (since > -0.4 && since < 1.2) {
+                double rise = ease((since + 0.4) / 0.4) * (1 - clamp((since - 0.6) / 0.6));
+                disc(px, 0.85, pz, 20, 0xE0100418);
+                for (int k = 0; k < 5; k++) {
+                    double turn = k * TAU / 5 + salt, curl = clamp((since + 0.1) / 0.3) * 9;
+                    for (int j = 0; j < 6; j++) {
+                        double in = j > 2 ? curl * (j - 2) / 3 : 0;
+                        s.box(px + Math.cos(turn) * (16 - in), 3 + j * 5 * rise, pz + Math.sin(turn) * (10 - in * 0.6),
+                                4, 6, 4, j == 5 ? 0xFFD8C8F0 : 0xFF2A1844);
+                    }
+                }
+            }
+        }
     }
 
     /** One boss hunts everybody down; the last one standing brings the boss down. */
     static void boss(int which) {
         List<Integer> order = losers();
         int count = order.size();
-        double at = clamp((p - 0.05) / 0.91) * count;
+        double at = clamp((p - 0.1) / 0.84) * count;
         int gone = (int) at;
         double t = at - gone;
-        boolean attacking = gone < count && p > 0.05;
+        boolean attacking = gone < count && p > 0.1;
         int victim = attacking ? order.get(gone) : -1;
         int[] out = new int[n];
         Arrays.fill(out, Integer.MAX_VALUE);
         for (int k = 0; k < count; k++) out[order.get(k)] = k;
 
+        double seconds = Settings.gameLength > 0 ? Settings.gameLength : SECONDS[game];
+        double[] deaths = new double[n];
+        for (int i = 0; i < n; i++) deaths[i] = out[i] < count ? hitAt(out[i], count) * seconds : 1e9;
+        // the other two bosses hold the back of their arena
+        Crowd.make(seed, n, seconds, deaths, 0, false, which == 0 ? -75 : -25, 80);
+        double slot = 0.84 / Math.max(1, count) * seconds;
+        double lead = Math.max(1.0, slot * HIT), follow = Math.max(2.0, slot * (1 - HIT));
+        double[] since = new double[count];
+        for (int k = 0; k < count; k++) since[k] = (p - hitAt(k, count)) * seconds + late;
+        int dead = 0;
+        while (dead < count && since[dead] >= 0) dead++;
+
         boolean middle = which == 0; // you hold the middle of the ring and rush out from it
         double homeZ = middle ? 0 : -75;
-        double[] from = middle ? new double[]{0, 0}
-                : gone > 0 ? reach(place(order.get(gone - 1)), homeZ) : new double[]{0, -62};
-        double[] to = attacking ? reach(spot(which, victim, out, count), homeZ) : from;
-        double walked = ease(t / 0.45);
-        if (middle && attacking) walked *= 1 - ease((t - 0.74) / 0.26); // and back again
-        double bx = lerp(from[0], to[0], walked), bz = lerp(from[1], to[1], walked);
-        double[] look = spot(which, attacking ? victim : winner, out, count);
-        double yaw = Math.atan2(look[0] - bx, look[1] - bz);
-        double wind = attacking ? t < 0.45 ? 0 : t < HIT ? ease((t - 0.45) / 0.12) : 1 - clamp((t - HIT) / 0.08) : 0;
-        boolean struck = attacking && t >= HIT;
-        double shake = struck && t < 0.8 ? (0.8 - t) * 30 * Math.sin(now / 17.0) : 0;
-        double[] champ = spot(which, winner, out, count);
-        camera(Math.sin(p * 4.5) * 0.28, 0.46, 0.68, bx * 0.15 + shake, 36, 0, champ[0], 0, champ[1]);
+        double[] home = middle ? new double[]{0, 0} : new double[]{0, -62};
+        double bx, bz;
+        if (slot > 1.4) { // time to walk from one to the next
+            double[] from = gone > 0 && count > 0 ? reach(spot(which, order.get(Math.min(gone, count) - 1), out, count), homeZ) : home;
+            double[] to = attacking ? reach(spot(which, victim, out, count), homeZ) : from;
+            double walked = ease(t / 0.45);
+            bx = lerp(from[0], to[0], walked);
+            bz = lerp(from[1], to[1], walked);
+        } else { // a big crowd: glide through the middle of the next few, never jumping
+            double sx = 0, sz = 0, sum = 0;
+            for (int k = gone - 4; k <= gone + 4; k++) {
+                double weight = Math.max(0, 1 - Math.abs(at - (k + 0.5)) / 3.5);
+                if (weight <= 0) continue;
+                double[] to = k < 0 || k >= count ? home : reach(spot(which, order.get(k), out, count), homeZ);
+                sx += to[0] * weight;
+                sz += to[1] * weight;
+                sum += weight;
+            }
+            bx = sum > 0 ? sx / sum : home[0];
+            bz = sum > 0 ? sz / sum : home[1];
+        }
 
-        bossStage(which);
-        Scenery.around(s, game, now);
-        if (middle) {
-            for (int k = 0; k < 90; k++) { // the circle they walk
-                double turn = k * TAU / 90, cx = Math.sin(turn) * 150, cz = Math.cos(turn) * 82;
-                s.blockNow(new Scene3D.Pose(), cx - 4, 0.8, cz - 2, cx + 4, 1, cz + 2,
-                        (k + now / 120) % 6 < 3 ? 0xFFFFD23F : 0xFFB8860B);
+        double intro = p * seconds, introLength = Math.max(1.6, 0.1 * seconds); // the entrance
+        double arrive = clamp(intro / introLength);
+        double[] look = spot(which, attacking ? victim : count > 0 ? winner : 0, out, count);
+        double yaw = arrive < 1 ? 0 : Math.atan2(look[0] - bx, look[1] - bz);
+        double untilHit = attacking ? (hitAt(gone, count) - p) * seconds : 99;
+        double wind = untilHit > 0 && untilHit < 0.7 ? ease(1 - untilHit / 0.7) : 0;
+        int phase = phase(dead, count);
+        double[] champ = spot(which, winner, out, count);
+        camera(0, 0.46, 0.68, bx * 0.15, 36, 0, champ[0], 0, champ[1]);
+
+        bossStage(which); // each has its own arena, so no shared stadium over the top
+        // how the boss got here and how it goes
+        double beaten = done > 0 ? late : 0; // seconds since the last blow
+        double burst = beaten - 1.7;
+        double lift = which == 2 ? 9 + Math.sin(now / 300.0) * 4 : 0;
+        double grow = phase == 3 ? 1.12 : phase == 2 ? 1.06 : 1;
+        if (arrive < 1) {
+            if (which == 0) lift += 230 * (1 - ease(arrive / 0.6) * ease(arrive / 0.6));
+            else if (which == 1) lift -= 100 * (1 - ease(arrive / 0.75));
+            else grow *= 0.15 + 0.85 * ease(arrive / 0.75);
+        }
+        if (attacking && which == 0 && move(gone, count) == 1 && untilHit < 0.7 && untilHit > -0.3) {
+            lift += Math.sin(clamp((0.7 - untilHit) / 0.7) * Math.PI) * 70; // the leap
+        }
+        double stagger = beaten > 0.35 && burst < 0 ? Math.sin(beaten * 22) * 0.16 * (1 - beaten / 2) : 0;
+        double sink = ease((beaten - 0.9) / 0.8);
+        double size3 = (which == 0 ? 2.9 : 2.7) * grow;
+        Scene3D.Pose body = at(bx, lift - sink * 14, bz, yaw, size3).turnX(-sink * 0.35).turnZ(stagger);
+        boolean walking = slot > 1.4 && attacking && t < 0.45 && arrive >= 1;
+        double step = walking ? Math.sin(now / 110.0) * 0.6 : 0;
+        double raise = done > 0 ? 0.3 : arrive < 1 ? 2.6 * ease((arrive - 0.6) / 0.3) : untilHit < 0 ? 0.35 : 0.5 + wind * 2.4;
+        disc(bx, 0.7, bz, 30 * Math.min(1, grow) * (burst > 0 ? 0 : 1), 0x70000000);
+        if (burst <= 0) {
+            if (which == 0) lokiBoss(body, step, raise);
+            else if (which == 1) magmaBoss(body, step, raise);
+            else reaperBoss(body, raise);
+        }
+        int tint = which == 0 ? 0xFFD23F : which == 1 ? 0xFF5A10 : 0xA040FF;
+        if (phase > 1 && done == 0) { // angrier: sparks circle it
+            halo(bx, 45 + lift, bz - 8, 52 + phase * 8, tint, 0.35 + phase * 0.12);
+            for (int k = 0; k < phase * 6; k++) {
+                double turn = now / (420.0 - phase * 60) + k * TAU / (phase * 6);
+                s.box(bx + Math.cos(turn) * 36, 10 + (now / 14 + k * 37) % 90 + lift, bz + Math.sin(turn) * 22, 2.6, 2.6,
+                        2.6, 0xFF000000 | tint);
             }
         }
 
-        // the boss: walks up, winds up, strikes; topples once the winner gets them
-        double fall = ease(done * 1.4);
-        double lift = which == 2 ? 9 + Math.sin(now / 300.0) * 4 : 0;
-        Scene3D.Pose body = at(bx, lift * (1 - fall), bz, yaw, which == 0 ? 2.9 : 2.7).turnX(-fall * 1.45);
-        double step = attacking && (t < 0.45 || middle && t > 0.74) ? Math.sin(now / 110.0) * 0.6 : 0;
-        double raise = done > 0 ? 0.3 : t > HIT ? 0.35 : 0.5 + wind * 2.4;
-        disc(bx, 0.7, bz, 30, 0x70000000);
-        if (which == 0) lokiBoss(body, step, raise);
-        else if (which == 1) magmaBoss(body, step, raise);
-        else reaperBoss(body, raise);
+        if (arrive < 1 || intro < introLength + 0.6) { // the entrance effects
+            double after = intro - introLength * 0.6;
+            if (which == 0) {
+                if (after > 0 && after < 0.8) {
+                    wave(bx, bz, 10 + after * 200, 8 * (1 - after / 0.8) + 1, 0xFFFFD23F);
+                    rubble(bx, 2, bz, after, 20, 70, 0xFF6A6478, 0xFFE8B820, 960);
+                }
+                if (after > -0.1 && after < 0.25) {
+                    bolt(bx - 70, bz, 961, 0xFFFFFFFF);
+                    bolt(bx + 70, bz, 962, 0xFFFFFFFF);
+                }
+                Games.once("boss-land", "entity.lightning_bolt.thunder", 1F, 0.9F);
+            } else if (which == 1) {
+                rubble(bx, 4, bz + 10, intro % 0.9, 22, 70, 0xFFFF7A18, 0xFFFFD23F, 963);
+                wave(bx, bz, 40 + Math.sin(intro * 9) * 6, 5, 0xFFFF7A18);
+                Games.once("boss-land", "entity.ravager.roar", 0.6F, 1F);
+            } else {
+                for (int k = 0; k < 46; k++) { // mist spiralling in
+                    double q = (intro * 0.7 + luck(k, 964)) % 1, turn = luck(k, 965) * TAU + q * 4;
+                    double far = (1 - q) * 120 * (1 - arrive * 0.6);
+                    s.box(bx + Math.cos(turn) * far, 8 + luck(k, 966) * 90, bz + Math.sin(turn) * far * 0.6, 4, 4, 4,
+                            k % 2 == 0 ? 0xC08A3AE0 : 0xC0301A50);
+                }
+                Games.once("boss-land", "entity.wither.spawn", 0.9F, 0.6F);
+            }
+        }
 
         double size = bodySize();
         for (int i = 0; i < n; i++) {
             double[] v = spot(which, i, out, count);
-            if (out[i] < gone) { // already out
-                boolean squashed = luck(i, 800) < 0.2;
-                if (Settings.blood) disc(v[0], 0.6, v[1], (squashed ? 17 : 9) * size, 0xC0600000);
-                if (squashed) figure(i, at(v[0], 1, v[1], luck(i, 801) * TAU, size).scale(1.5, 0.12, 1.5), 0, 0);
+            int k = out[i];
+            if (k < count && since[k] >= 0) { // hit: each attack kills in its own way
+                double u = since[k];
+                int type = move(k, count);
+                double dx = v[0], dz = v[1] - homeZ, far = Math.max(1, Math.hypot(dx, dz));
+                if (u < 1.25) {
+                    double q = u / 1.25;
+                    boolean squash = which == 1 && type == 0;
+                    boolean sinks = which == 2 && type == 2;
+                    if (squash) {
+                        figure(i, at(v[0], 1, v[1], luck(i, 801) * TAU, size).scale(1.5, Math.max(0.12, 1 - u * 9), 1.5), 0, 0);
+                    } else if (sinks) {
+                        figure(i, at(v[0], -30 * size * ease((u - 0.15) / 0.9), v[1], u * 4, size), swing(i) * 2, 2.8);
+                    } else if (which == 0 && type == 2) { // jolted, then toppled
+                        double jolt = u < 0.35 ? Math.sin(now / 22.0) * 2.5 : 0;
+                        figure(i, at(v[0] + jolt, 0, v[1], yaw + Math.PI, size).turnX(-ease((u - 0.35) / 0.4) * 1.5), 0, 2.8);
+                    } else if (which == 2 && type == 0) { // cut down where they stand
+                        figure(i, at(v[0], 0, v[1], yaw + Math.PI, size).turnZ(ease((u - 0.1) / 0.45) * 1.55), 0, 1);
+                    } else { // thrown, tumbling, landing and sliding
+                        double high = which == 1 && type == 2 ? 120 : which == 0 && type == 1 ? 70 : 34;
+                        double air = Math.min(1, u / 0.9), slide = Math.min(1, u / 1.1);
+                        double px = v[0] + dx / far * slide * 44, pz = v[1] + dz / far * slide * 26;
+                        double py = Math.sin(air * Math.PI) * high;
+                        figure(i, at(px, py, pz, yaw, size).move(0, 16, 0).turnX(-air * (Math.PI * 2.5)).move(0, -16, 0),
+                                swing(i), 2.6);
+                    }
+                } else if (!(which == 2 && type == 2)) { // where they came to rest
+                    boolean thrown = !(which == 1 && type == 0) && !(which == 2 && type == 0) && !(which == 0 && type == 2);
+                    double px = v[0] + (thrown ? dx / far * 44 : 0), pz = v[1] + (thrown ? dz / far * 26 : 0);
+                    if (Settings.blood) disc(px, 0.6, pz, 10 * size, 0xC0600000);
+                    if (which == 1 && type == 0) {
+                        figure(i, at(px, 1, pz, luck(i, 801) * TAU, size).scale(1.5, 0.12, 1.5), 0, 0);
+                    } else {
+                        figure(i, at(px, 4 * size, pz, luck(i, 801) * TAU, size).turnX(-1.5), 0, 0);
+                    }
+                }
                 splat(i, v[0], 14, v[1]);
+                if (Settings.blood && u < 0.5) balls(v[0], 16 + u * 20, v[1], 8 + u * 60, 12, 0xFFC00808, 0xFF780000, 930 + k % 20);
                 continue;
             }
             disc(v[0], 0.6, v[1], 8 * size, 0x50000000);
-            if (i == victim && struck) { // sent flying
-                double u = (t - HIT) / (1 - HIT);
-                double dx = v[0] - bx, dz = v[1] - bz, far = Math.max(1, Math.hypot(dx, dz));
-                double px = v[0] + dx / far * u * 55, pz = v[1] + dz / far * u * 30, py = Math.sin(u * Math.PI) * 42;
-                figure(i, at(px, py, pz, yaw, size).move(0, 16, 0).turnX(-u * 7).move(0, -16, 0), swing(i), 2.6);
-                splat(i, px, py + 14, pz);
-                continue;
-            }
             double face = done > 0 ? 0 : Math.atan2(bx - v[0], bz - v[1]);
-            stand(i, v[0], 0, v[1], face, size, done == 0 ? swing(i) : 0);
-            tag(i, v[0], 40 * Arena.PEOPLE * size, v[1], i == victim || count + 1 - gone <= 5);
+            boolean scared = i == victim && untilHit < lead;
+            double when = Math.min(p, 0.96) * seconds;
+            if (done == 0 && !scared && Math.abs(Crowd.legs(i, when)) > 0.15) face = Crowd.yaw(i, when); // running
+            stand(i, v[0], done == 0 ? Crowd.up(i, when) : 0, v[1], face, size, done == 0 ? Crowd.legs(i, when) : 0);
+            tag(i, v[0], 40 * Arena.PEOPLE * size, v[1], i == victim || count + 1 - dead <= 5);
         }
 
-        if (struck) { // what the blow looks like
-            double u = (t - HIT) / (1 - HIT);
-            double[] v = spot(which, victim, out, count);
-            int a = which == 0 ? 0xFFFFF2A0 : which == 1 ? 0xFFFF7A18 : 0xFFB45CFF;
-            int b = which == 0 ? 0xFFFFFFFF : which == 1 ? 0xFFFFD23F : 0xFF6A1EC8;
-            for (int k = 0; k < 18; k++) {
-                double turn = k / 18.0 * TAU, far = 6 + u * (34 + luck(k, 905) * 22);
-                s.box(v[0] + Math.cos(turn) * far, 3 + Math.sin(u * Math.PI) * luck(k, 906) * 30,
-                        v[1] + Math.sin(turn) * far * 0.6, 4 * (1 - u) + 1, 4 * (1 - u) + 1, 4 * (1 - u) + 1,
-                        k % 2 == 0 ? a : b);
+        for (int k = 0; k < count; k++) { // every attack still being seen, so nothing is cut short
+            if (since[k] < -lead || since[k] > follow) continue;
+            int type = move(k, count);
+            strike(which, type, since[k], Math.min(lead, Math.max(0.35, slot)), spot(which, order.get(k), out, count), bx,
+                    lift, bz, 970 + k % 40);
+            if (since[k] > -0.75 && since[k] < 0) Games.once("warn" + k, WARN_SOUND[which], 1.2F, 0.6F);
+            if (since[k] >= 0 && since[k] < 0.5) Games.once("hit" + k, MOVE_SOUND[which][type], 0.9F, 1F);
+        }
+
+        if (done > 0) { // the winner's blow, then it breaks apart
+            if (beaten < 0.4) {
+                for (int k = 0; k < 7; k++) {
+                    double q = Math.max(0, beaten / 0.4 - k * 0.06);
+                    s.box(lerp(champ[0], bx, q), lerp(22, 60, q) + Math.sin(q * Math.PI) * 30, lerp(champ[1], bz, q),
+                            9 - k, 9 - k, 9 - k, k == 0 ? 0xFFFFFFFF : 0xFFFFE030);
+                }
+                Games.after("boss-blow", "entity.player.attack.crit", 0.6F, 1F);
+            } else if (burst < 0) { // cracks of light open all over it
+                int cracks = (int) (beaten * 12);
+                for (int k = 0; k < cracks; k++) {
+                    s.box(bx + (luck(k, 980) - 0.5) * 40, 8 + luck(k, 981) * 80, bz + 16 + luck(k, 982) * 4, 2,
+                            5 + luck(k, 983) * 10, 2, 0xFFFFF6C0);
+                }
+                halo(bx, 45, bz - 6, 30 + beaten * 40, 0xFFF0B0, clamp(beaten / 1.7));
+                Games.after("boss-hurt", "entity.wither.hurt", 0.6F, 1F);
+            } else {
+                int one = which == 0 ? 0xFFFFC820 : which == 1 ? 0xFF3A2A28 : 0xFF1A1228;
+                int two = which == 0 ? 0xFF2A6A9A : which == 1 ? 0xFFFF8A18 : 0xFF8A3AE0;
+                rubble(bx, 45, bz, burst, 70, 75, one, two, 990);
+                if (burst < 0.8) {
+                    halo(bx, 45, bz, 60 + burst * 200, tint, 1 - burst / 0.8);
+                    wave(bx, bz, 10 + burst * 220, 9 * (1 - burst / 0.8) + 1, 0xFF000000 | tint);
+                }
+                Games.after("boss-burst", "entity.generic.explode", 0.7F, 1F);
+                Games.after("boss-gone", "entity.ender_dragon.death", 1.2F, 0.5F);
             }
-            if (Settings.blood) balls(v[0], 16 + u * 10, v[1], 10 + u * 34, 14, 0xFFC00808, 0xFF780000, 930 + gone % 20);
         }
         s.flush();
 
@@ -760,35 +1083,68 @@ final class ArenaTricks {
             koSeed = seed;
             koSaid = -1;
         }
-        if (which == 0 && struck && luck(victim, 901) < 0.45) { // your kills sometimes shout KO
-            if (koSaid != gone) {
-                koSaid = gone;
-                Games.ko();
+        if (which == 0 && dead > 0 && since[dead - 1] < 0.7) { // your kills sometimes shout KO
+            int hit = order.get(dead - 1);
+            if (luck(hit, 901) < 0.45) {
+                if (koSaid != dead) {
+                    koSaid = dead;
+                    Games.ko();
+                }
+                double[] v = spot(which, hit, out, count);
+                double[] on = s.project(v[0], 40, v[1]);
+                // a small clean tag that pops in above them and fades away
+                double age = since[dead - 1];
+                float big = (float) (2.0 - ease(age / 0.12) * 0.4);
+                int alpha = (int) (255 * clamp((0.7 - age) / 0.2));
+                if (alpha > 8) {
+                    g.pose().pushMatrix();
+                    g.pose().translate((float) Math.max(x + 30, Math.min(x + w - 30, on[0])),
+                            (float) Math.max(y + 40, Math.min(y + h - 50, on[1])));
+                    g.pose().scale(big, big);
+                    int half = font.width("KO") / 2;
+                    g.fill(-half - 5, -7, half + 5, 7, alpha * 3 / 4 << 24 | 0x101216);
+                    g.fill(-half - 5, 6, half + 5, 7, alpha << 24 | 0xFF4050);
+                    g.drawString(font, "KO", -half, -4, alpha << 24 | 0xFFFFFF, false);
+                    g.pose().popMatrix();
+                }
             }
-            double[] v = spot(which, victim, out, count);
-            double[] on = s.project(v[0], 34, v[1]);
-            double u = (t - HIT) / (1 - HIT);
-            float big = (float) (3.6 - Math.min(1, u * 5) * 1.2);
-            g.pose().pushMatrix();
-            g.pose().translate((float) Math.max(x + 30, Math.min(x + w - 30, on[0])),
-                    (float) Math.max(y + 40, Math.min(y + h - 50, on[1])));
-            g.pose().rotate((float) (luck(victim, 902) - 0.5) * 0.5F);
-            g.pose().scale(big, big);
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dy = -1; dy <= 1; dy++) g.drawString(font, "KO!", -font.width("KO!") / 2 + dx, -4 + dy, 0xFF900000, false);
-            }
-            g.drawString(font, "KO!", -font.width("KO!") / 2, -4, 0xFFFFE030, false);
-            g.pose().popMatrix();
         }
-        // the boss's name and health
+        // the boss's name and health, in thirds for the three phases
         String name = which == 0 ? Minecraft.getInstance().getUser().getName() : BOSS_NAMES[which];
-        double health = done > 0 ? 0 : 1 - 0.85 * gone / Math.max(1, count);
+        double health = done > 0 ? 0 : 1 - 0.85 * dead / Math.max(1, count);
         int mid = x + w / 2;
         g.fill(mid - 72, y + 3, mid + 72, y + 21, 0xC0000000);
-        g.drawCenteredString(font, done > 0.5 ? "BOSS DEFEATED" : "BOSS " + name, mid, y + 5, BOSS_COLORS[which]);
+        g.drawCenteredString(font, done > 0 && beaten > 1.7 ? "BOSS DEFEATED" : "BOSS " + name, mid, y + 5, BOSS_COLORS[which]);
         g.fill(mid - 68, y + 15, mid + 68, y + 19, 0xFF3A0A0A);
-        g.fill(mid - 68, y + 15, mid - 68 + (int) (136 * health), y + 19, 0xFFE02030);
-        if (done == 0) g.drawString(font, "Left: " + (n - Math.min(gone, count)), x + 6, y + 6, Ui.TEXT);
+        g.fill(mid - 68, y + 15, mid - 68 + (int) (136 * health * ease(arrive)), y + 19, 0xFFE02030);
+        for (int k = 1; k < 3; k++) g.fill(mid - 68 + k * 45, y + 15, mid - 67 + k * 45, y + 19, 0xFF000000);
+        if (done == 0) g.drawString(font, "Left: " + (n - dead), x + 6, y + 6, Ui.TEXT);
+        if (arrive < 1 && p > 0) { // name card
+            int slide = (int) ((1 - ease(arrive / 0.25)) * w);
+            g.fill(x - slide, y + h - 68, x + w - slide, y + h - 28, 0xC8000000);
+            g.fill(x - slide, y + h - 68, x + w - slide, y + h - 67, BOSS_COLORS[which]);
+            g.fill(x - slide, y + h - 29, x + w - slide, y + h - 28, BOSS_COLORS[which]);
+            g.pose().pushMatrix();
+            g.pose().translate(mid + slide, y + h - 63);
+            g.pose().scale(2F, 2F);
+            g.drawCenteredString(font, name, 0, 0, BOSS_COLORS[which]);
+            g.pose().popMatrix();
+            g.drawCenteredString(font, TITLE[which], mid - slide, y + h - 41, 0xFFFFFFFF);
+        }
+        for (int k = 2; k <= 3; k++) { // a banner as each new phase begins
+            int first = (count * (k - 1) + 2) / 3;
+            if (count < 3 || first >= count) continue;
+            double up = since[first - 1 < 0 ? 0 : first - 1];
+            if (up >= 0 && up < 1.5 && done == 0) {
+                g.pose().pushMatrix();
+                g.pose().translate(mid, y + 30);
+                float big = (float) (2.6 - ease(up * 4));
+                g.pose().scale(big, big);
+                g.drawCenteredString(font, k == 3 ? "FINAL PHASE" : "PHASE 2", 0, 0, k == 3 ? 0xFFFF4040 : 0xFFFFE030);
+                g.pose().popMatrix();
+                Games.once("phase" + k, "entity.ender_dragon.growl", 0.7F + k * 0.1F, 0.8F);
+            }
+        }
         Games.click(gone);
     }
 
@@ -836,11 +1192,11 @@ final class ArenaTricks {
         }
     }
 
-    /** You, in your own skin, big, with a crown and a great sword. */
+    /** You, in your own skin exactly as it is, big, with a great sword. */
     private static void lokiBoss(Scene3D.Pose body, double walk, double raise) {
+        s.named = false; // the boss has the health bar instead
         s.playerSteady(Minecraft.getInstance().getUser().getName(), body, walk, raise);
-        s.block(body, -4.7, 32.4, -4.7, 4.7, 34.2, 4.7, 0xFFFFC820);
-        for (int k = -1; k <= 1; k++) s.block(body, k * 3.4 - 1, 34.2, 3, k * 3.4 + 1, 37 + (k == 0 ? 1.5 : 0), 4.6, 0xFFFFE060);
+        s.named = true;
         Scene3D.Pose arm = body.move(-6, 22, 0).turnX(-raise);
         s.block(arm, -1, -11, -3, 1, -9, 2, 0xFF5A3418);
         s.block(arm, -3.5, -11.5, 2, 3.5, -8.5, 3.5, 0xFFFFC820);

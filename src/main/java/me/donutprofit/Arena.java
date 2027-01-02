@@ -26,6 +26,8 @@ final class Arena {
     static int x, y, w, h, n, winner, game;
     static long seed, now;
     static double p, done; // done runs 0 to 1 just after the winner is shown
+    static double late; // real seconds since the winner was shown
+    private static long wonAt;
     static List<String> names;
 
     static double[] hurtAt = new double[0]; // progress at which each one loses an arm; 2 means never
@@ -45,8 +47,12 @@ final class Arena {
         p = progress;
         done = finished;
         now = System.currentTimeMillis();
+        if (done <= 0) wonAt = 0;
+        else if (wonAt == 0) wonAt = now;
+        late = wonAt == 0 ? 0 : (now - wonAt) / 1000.0;
         cast(all, winnerAt);
         s = new Scene3D(g, x + w / 2.0, y + h * 0.58);
+        s.game = true;
         if (seed != woundSeed) {
             woundSeed = seed;
             WOUNDS.clear();
@@ -56,7 +62,7 @@ final class Arena {
         if (hurtAt.length < n) hurtAt = new double[n];
         // injuries never change when anyone goes out, so the game takes just as long
         for (int i = 0; i < n; i++) hurtAt[i] = game != 3 && luck(i, 810) < 0.55 ? 0.08 + luck(i, 811) * 0.7 : 2;
-        Scene3D.daylight = !Scenery.space(game);
+        Scene3D.daylight = !Scenery.space(game) && game < ArenaTricks.BOSS; // bosses keep their own skies
         switch (game) {
             case 0 -> ArenaShows.carousel();
             case 1 -> ArenaShows.conveyor();
@@ -74,8 +80,11 @@ final class Arena {
             default -> ArenaSurvival.survival();
         }
         // anyone injured whose name isn't showing gets it now, so the warning sign is always there
-        UNNAMED.forEach((i, at) -> s.warning(names.get(i), at[0], at[1], at[2], Ui.TEXT));
+        UNNAMED.forEach((i, at) -> {
+            if (n <= 14 || p - hurtAt[i] < 0.07) s.warning(names.get(i), at[0], at[1], at[2], Ui.TEXT);
+        });
         s.flush();
+        s.names();
         if (all.size() > n) {
             String text = n + " finalists of " + all.size();
             g.drawString(Minecraft.getInstance().font, text, x + w - 6 - Minecraft.getInstance().font.width(text),
@@ -132,13 +141,12 @@ final class Arena {
         viewZoom = Math.max(0.35, Math.min(2.2, viewZoom * Math.pow(1.12, notches)));
     }
 
-    /** Sets the view; once somebody has won it closes in on them. */
+    /** Sets a steady view: no shaking or zooming. Once somebody has won it slides across to them. */
     static void camera(double yaw, double pitch, double zoom, double lx, double ly, double lz,
                                double wx, double wy, double wz) {
-        double t = ease(done), intro = 1 - ease(p / 0.09);
-        pitch += intro * 0.16;
-        s.camera(0, lerp(pitch, 0.25, t), // it stays facing forwards: no swinging round
-                lerp(zoom * 0.86 * (1 - intro * 0.28), Math.max(zoom, 1.9), t) * viewZoom,
+        double t = ease(done);
+        s.camera(0, pitch, // it stays facing forwards: no swinging round
+                zoom * 0.86 * viewZoom, // only your scroll wheel zooms
                 lerp(lx, wx, t), lerp(ly, wy + 13, t), lerp(lz, wz, t));
     }
 
@@ -147,7 +155,7 @@ final class Arena {
     }
 
     /** How big people are next to their surroundings. */
-    static final double PEOPLE = 0.72;
+    static final double PEOPLE = 0.54;
 
     static void figure(int i, Scene3D.Pose pose, double walk, double raise) {
         pose.scale(PEOPLE, PEOPLE, PEOPLE);
@@ -232,7 +240,8 @@ final class Arena {
     static void tag(int i, double px, double py, double pz, boolean always) {
         UNNAMED.remove(i);
         int color = i == winner && done > 0 ? 0xFFFFD700 : Ui.TEXT;
-        if (hurt(i)) s.warning(names.get(i), px, py, pz, color);
+        // the sign shows while the injury is fresh, so a crowd is not buried under them
+        if (hurt(i) && (n <= 14 || p - hurtAt[i] < 0.07)) s.warning(names.get(i), px, py, pz, color);
         else if (always || n <= 14 || i == winner && done > 0) s.label(names.get(i), px, py, pz, color);
     }
 
@@ -258,12 +267,15 @@ final class Arena {
     static double homeX(int i) {
         int cols = cols(), rows = (n + cols - 1) / cols, row = i / cols;
         int inRow = row == rows - 1 ? n - row * cols : cols;
-        return (i % cols - (inRow - 1) / 2.0) * Math.min(44, 270.0 / cols);
+        // nobody lines up perfectly: each stands a bit off their place
+        double space = Math.min(44, 270.0 / cols);
+        return (i % cols - (inRow - 1) / 2.0) * space + (luck(i, 850) - 0.5) * space * 0.35;
     }
 
     static double homeZ(int i) {
         int cols = cols(), rows = (n + cols - 1) / cols;
-        return (i / cols - (rows - 1) / 2.0) * Math.min(48, 120.0 / rows);
+        double space = Math.min(48, 120.0 / rows);
+        return (i / cols - (rows - 1) / 2.0) * space + (luck(i, 851) - 0.5) * space * 0.45;
     }
 
     static double bodySize() {

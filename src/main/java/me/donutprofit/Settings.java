@@ -14,7 +14,13 @@ final class Settings {
     static int popupStyle = 4, popupAnim = 0, popupSeconds = 3;
     static double popupFrom = 0, soundFrom = 0;
     static int gameVolume = 80; // just the games, 0 is silent
-    static int payGuard = 10; // ask again before paying this many million or more, 0 is off
+    static int crosshair = 0, crosshairColor = 0, crosshairSize = 2; // 0: the game's own
+    static final boolean[] extraHud = new boolean[11];
+    static int crystalLook, pvpLook, cape, wings, headwear; // 0 for none
+    static boolean catTail;
+    static String boostBefore = ""; // your video settings from before the FPS boost
+    static int emoteVolume = 70; // the songs your emotes play
+    static double payGuard = 10_000_000; // ask again before paying this much or more, 0 is off
     static int giveawaySeconds = 300, gameLength = 0; // 0: each game has its own
     static int sky = -1, weather = -1; // -1: leave the game as it is
     static String twitch = "", youtube = "", command = "!loki";
@@ -50,7 +56,8 @@ final class Settings {
         return new java.util.ArrayList<>(friends.isEmpty() ? java.util.List.of() : java.util.List.of(friends.split(",")));
     }
 
-    static float[] smallX = {0F, 0F, 0F, 0F}, smallY = {0.02F, 0.09F, 0.16F, 0.23F};
+    static float[] smallX = new float[15], smallY = {0.02F, 0.08F, 0.14F, 0.2F, 0.26F, 0.32F, 0.38F, 0.44F, 0.5F,
+            0.56F, 0.62F, 0.68F, 0.74F, 0.8F, 0.86F};
 
     // -1 until dragged: the giveaway box uses its corner, the pay pop-up its style's usual spot
     static float boxX = -1F, boxY = -1F, popX = -1F, popY = -1F;
@@ -61,9 +68,9 @@ final class Settings {
         posY = 0F;
         pinX = 0F;
         pinY = 0.4F;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 15; i++) {
             smallX[i] = 0F;
-            smallY[i] = 0.02F + i * 0.07F;
+            smallY[i] = 0.02F + i * 0.06F;
         }
     }
 
@@ -104,7 +111,11 @@ final class Settings {
             if (command.equals("!join") && p.getProperty("lokiWord") == null) command = "!loki";
             giveawaySeconds = Math.clamp(Integer.parseInt(p.getProperty("giveawaySeconds", "300")), 5, 86400);
             gameVolume = Math.clamp(Integer.parseInt(p.getProperty("gameVolume", "80")), 0, 100);
-            payGuard = Math.clamp(Integer.parseInt(p.getProperty("payGuard", "10")), 0, 1_000_000);
+            emoteVolume = Math.clamp(Integer.parseInt(p.getProperty("emoteVolume", "70")), 0, 100);
+            // older versions saved it in millions under "payGuard"
+            String guard = p.getProperty("payGuardAmount");
+            payGuard = Math.max(0, guard != null ? Double.parseDouble(guard)
+                    : Double.parseDouble(p.getProperty("payGuard", "10")) * 1e6);
             gameLength = Math.clamp(Integer.parseInt(p.getProperty("gameLength", "0")), 0, 3600);
             giveawayStyle = Math.floorMod(Integer.parseInt(p.getProperty("giveawayStyle", "0")), Giveaway.STYLES.length);
             giveawayColor = Math.floorMod(Integer.parseInt(p.getProperty("giveawayColor", "0")), Giveaway.CARD_COLORS.length);
@@ -169,7 +180,19 @@ final class Settings {
             boxY = Math.clamp(Float.parseFloat(p.getProperty("boxY", "-1")), -1F, 1F);
             popX = Math.clamp(Float.parseFloat(p.getProperty("popX", "-1")), -1F, 1F);
             popY = Math.clamp(Float.parseFloat(p.getProperty("popY", "-1")), -1F, 1F);
-            for (int i = 0; i < 4; i++) {
+            crosshair = Math.clamp(Integer.parseInt(p.getProperty("crosshair", "0")), 0, 7);
+            crosshairColor = Math.clamp(Integer.parseInt(p.getProperty("crosshairColor", "0")), 0, 7);
+            crosshairSize = Math.clamp(Integer.parseInt(p.getProperty("crosshairSize", "2")), 1, 5);
+            boostBefore = p.getProperty("boostBefore", "");
+            crystalLook = Math.clamp(Integer.parseInt(p.getProperty("crystalLook", "0")), 0, 24);
+            pvpLook = Math.clamp(Integer.parseInt(p.getProperty("pvpLook", "0")), 0, 16);
+            cape = Math.clamp(Integer.parseInt(p.getProperty("cape", "0")), 0, 16);
+            headwear = Math.clamp(Integer.parseInt(p.getProperty("headwear", "0")), 0, 12);
+            catTail = Boolean.parseBoolean(p.getProperty("catTail", "false"));
+            wings = Math.clamp(Integer.parseInt(p.getProperty("wings", "0")), 0, 12);
+            String more = p.getProperty("extraHud", "");
+            for (int i = 0; i < extraHud.length; i++) extraHud[i] = i < more.length() && more.charAt(i) == '1';
+            for (int i = 0; i < 15; i++) {
                 smallX[i] = Math.clamp(Float.parseFloat(p.getProperty("smallX" + i, "" + smallX[i])), 0F, 1F);
                 smallY[i] = Math.clamp(Float.parseFloat(p.getProperty("smallY" + i, "" + smallY[i])), 0F, 1F);
             }
@@ -205,7 +228,21 @@ final class Settings {
             p.setProperty("command", command);
             p.setProperty("giveawaySeconds", String.valueOf(giveawaySeconds));
             p.setProperty("gameVolume", String.valueOf(gameVolume));
-            p.setProperty("payGuard", String.valueOf(payGuard));
+            p.setProperty("crosshair", String.valueOf(crosshair));
+            p.setProperty("crosshairColor", String.valueOf(crosshairColor));
+            p.setProperty("crosshairSize", String.valueOf(crosshairSize));
+            p.setProperty("boostBefore", boostBefore);
+            p.setProperty("crystalLook", String.valueOf(crystalLook));
+            p.setProperty("pvpLook", String.valueOf(pvpLook));
+            p.setProperty("cape", String.valueOf(cape));
+            p.setProperty("wings", String.valueOf(wings));
+            p.setProperty("headwear", String.valueOf(headwear));
+            p.setProperty("catTail", String.valueOf(catTail));
+            StringBuilder more = new StringBuilder();
+            for (boolean on : extraHud) more.append(on ? '1' : '0');
+            p.setProperty("extraHud", more.toString());
+            p.setProperty("emoteVolume", String.valueOf(emoteVolume));
+            p.setProperty("payGuardAmount", String.valueOf(payGuard));
             p.setProperty("gameLength", String.valueOf(gameLength));
             p.setProperty("giveawayStyle", String.valueOf(giveawayStyle));
             p.setProperty("lokiWord", "done");
@@ -271,7 +308,7 @@ final class Settings {
             p.setProperty("boxY", String.valueOf(boxY));
             p.setProperty("popX", String.valueOf(popX));
             p.setProperty("popY", String.valueOf(popY));
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < 15; i++) {
                 p.setProperty("smallX" + i, String.valueOf(smallX[i]));
                 p.setProperty("smallY" + i, String.valueOf(smallY[i]));
             }

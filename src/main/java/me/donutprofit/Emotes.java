@@ -2,6 +2,9 @@ package me.donutprofit;
 
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundEvent;
 
 /**
  * The dances and moves on the emote wheel: how the body stands at each moment. Only you see them.
@@ -29,17 +32,43 @@ public final class Emotes {
     private static long began;
     private static CameraType before;
 
+    /** Beats a minute of each emote's song; every song is eight bars long. */
+    private static final int[] TEMPO = {
+            172, 143, 150, 120, 100, 140, 102, 143, 143, 143, 115, 171, 153, 143, 128, 108,
+            104, 86, 103, 132, 134, 115, 150, 172, 132, 127, 143, 143, 143, 115, 92, 120,
+            104, 112, 134, 90, 82, 72, 126, 143, 134, 153, 100, 66, 80, 92, 162, 144};
+
+    private static SimpleSoundInstance song;
+    private static long songEnds;
+
+    private static void startSong() {
+        stopSong();
+        songEnds = System.currentTimeMillis() + Math.round(8 * 4 * 60_000.0 / TEMPO[playing]);
+        if (Settings.emoteVolume <= 0) return;
+        song = SimpleSoundInstance.forUI(SoundEvent.createVariableRangeEvent(
+                Identifier.fromNamespaceAndPath("donutprofit", "emote." + playing)), 1F, Settings.emoteVolume / 100F);
+        Minecraft.getInstance().getSoundManager().play(song);
+    }
+
+    private static void stopSong() {
+        if (song == null) return;
+        Minecraft.getInstance().getSoundManager().stop(song);
+        song = null;
+    }
+
     static void play(int id) {
         Minecraft mc = Minecraft.getInstance();
         if (playing < 0) before = mc.options.getCameraType();
         playing = id;
         began = System.currentTimeMillis();
+        startSong();
         if (mc.options.getCameraType().isFirstPerson()) mc.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
     }
 
     static void stop() {
         if (playing < 0) return;
         playing = -1;
+        stopSong();
         if (before != null) Minecraft.getInstance().options.setCameraType(before);
     }
 
@@ -53,6 +82,7 @@ public final class Emotes {
         var o = mc.options;
         if (o.keyUp.isDown() || o.keyDown.isDown() || o.keyLeft.isDown() || o.keyRight.isDown()
                 || o.keyJump.isDown() || o.keyShift.isDown() || o.keyAttack.isDown() || mc.player.hurtTime > 0) stop();
+        else if (System.currentTimeMillis() >= songEnds) startSong(); // round again
     }
 
     /** How you are standing right now, or null when not emoting. */

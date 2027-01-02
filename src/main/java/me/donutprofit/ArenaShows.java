@@ -115,11 +115,22 @@ final class ArenaShows {
         g.fill(sx, sy, sx + rw, sy + rh, color);
     }
 
+    /** How far a spin has got: it winds up to full speed, then takes a long time to die down. 0 to 1. */
+    static double spin(double t) {
+        t = clamp(t);
+        double a = 0.14, v = 1 / (a / 2 + (1 - a) / 3);
+        if (t < a) return v * t * t / (2 * a);
+        double u = (t - a) / (1 - a);
+        return v * a / 2 + v * (1 - a) / 3 * (1 - Math.pow(1 - u, 3));
+    }
+
     // ---------------------------------------------------------------- the wheel: a fairground carousel
 
     static void carousel() {
         double radius = 108, step = TAU / n;
-        double turn = (TAU * 6 - winner * step) * (1 - Math.pow(1 - p, 3));
+        double turn = (TAU * 6 - winner * step) * spin(p);
+        if (p > 0) Games.once("spin", "item.trident.riptide_1", 0.6F, 0.5F);
+        if (p >= 1) Games.once("stop", "block.note_block.chime", 1.2F, 1F);
         double tense = ease((p - 0.6) / 0.4); // lean in as it slows
 
         s.sky(x, y, w, h, 0xFF150A36, 0xFF6B2A6E, 34);
@@ -134,7 +145,7 @@ final class ArenaShows {
             g.fill(lx, ly, lx + 1, ly + 2, on ? 0xFFFFF6C0 : color(i));
         }
         sunburst(GOLD);
-        camera(Math.sin(p * Math.PI * 2) * 0.22 * (1 - tense), 0.55 - tense * 0.12, 0.9 + tense * 0.18,
+        camera(0, 0.5, 0.97,
                 0, 8 + tense * 6, 10 + tense * 35, 0, 14, radius);
 
         s.drumNow(0, 0, 0, radius + 18, 7.5, 0xFF5B2A86, GOLD_DARK);
@@ -187,7 +198,10 @@ final class ArenaShows {
         }
         double bob = Math.sin(now / 150.0) * 3;
         for (int k = 0; k < 4; k++) { // the big arrow over the front
-            s.box(0, 49 * size + 10 + k * 4 + bob, radius, 4 + k * 5, 4, 5, k % 2 == 0 ? GOLD : 0xFFFFE680);
+            // the pointer gets knocked aside by every peg that goes past
+            double peg = turn / step - Math.floor(turn / step);
+            double kick = p > 0 && p < 1 ? Math.max(0, 1 - peg * 3) * (3 - k) * 2.2 : 0;
+            s.box(kick, 49 * size + 10 + k * 4 + bob, radius, 4 + k * 5, 4, 5, k % 2 == 0 ? GOLD : 0xFFFFE680);
         }
         s.box(0, 49 * size + 30 + bob, radius, 7, 12, 5, GOLD);
         s.glow(0, 22, radius - 4, 30, GOLD, 0.35 + tense * 0.4);
@@ -203,7 +217,9 @@ final class ArenaShows {
 
     static void conveyor() {
         int target = n * (70 / n + 1) + winner;
-        double at = target * (1 - Math.pow(1 - p, 3));
+        double at = target * spin(p);
+        if (p > 0) Games.once("belt", "block.piston.extend", 0.7F, 0.8F);
+        if (done > 0) Games.once("open", "block.chest.open", 0.9F, 1F);
         double tense = ease((p - 0.65) / 0.35);
         int under = (int) Math.floor(at + 0.5);
         int shining = color(under % n);
@@ -225,7 +241,7 @@ final class ArenaShows {
             turned(x + w / 2.0 + i * 104, y - 4, -i * 0.16 + Math.sin(now / 900.0 + i) * 0.06, 0, 112, 4, 0x14FFF0C0);
         }
         sunburst(color(winner));
-        camera(-0.32 * (1 - p), 0.4 - tense * 0.08, 1.05 + tense * 0.22, 0, 20 + tense * 6, 0, 0, 30, 0);
+        camera(0, 0.36, 1.12, 0, 23, 0, 0, 30, 0);
 
         slab(-240, -20, -30, 240, -6, 30, 0xFF1C1E25);
         slab(-240, -6, -27, 240, 0, 27, 0xFF33363F);
@@ -299,6 +315,14 @@ final class ArenaShows {
         slab(-166, -44, -52, 166, -28, 40, GOLD_DARK);
         slab(-166, -30, 40, 166, -28, 42, 0xFFFFE680);
 
+        if (p > 0) Games.once("lever", "block.lever.click", 0.7F, 1F);
+        for (int r = 0; r < 3; r++) {
+            if (p >= 0.6 + r * 0.2) Games.once("reel" + r, "block.piston.contract", 0.9F + r * 0.15F, 1F);
+        }
+        if (done > 0) {
+            Games.once("coins", "entity.experience_orb.pickup", 0.8F, 1F);
+            Games.once("coins" + (int) (done * 8), "entity.experience_orb.pickup", 1F + (float) done * 0.5F, 0.6F);
+        }
         int stopped = 0;
         int shown = -1;
         for (int r = 0; r < 3; r++) {
@@ -413,7 +437,7 @@ final class ArenaShows {
 
         s.sky(x, y, w, h, 0xFF5B9BF0, 0xFFCDE6FF, 0);
         // a fixed three quarter view from beside the track
-        s.camera(-0.34, 0.40, lerp(1.0 + close * 0.12, 1.9, t) * Arena.viewZoom, lerp(look, d[winner], t),
+        s.camera(-0.34, 0.40, 1.0 * Arena.viewZoom, lerp(look, d[winner], t),
                 lerp(10, 22, t), lerp(-14, winnerZ, t));
 
         double from = Math.floor((look - 420) / 80) * 80, to = look + 460;
@@ -490,6 +514,19 @@ final class ArenaShows {
                 s.ranked(names.get(i), d[i] - 2, 37 + bob, pz, place[i] <= 3 ? place[i] : 0);
             }
         }
+        if (p > 0) Games.once("off", "entity.horse.angry", 1F, 0.9F);
+        if (p > 0 && p < 1) {
+            Games.once("hoof" + (int) (p * 70), "entity.horse.gallop", 0.9F + (float) p * 0.4F, 0.55F);
+        }
+        if (p >= 1) Games.once("line", "entity.horse.ambient", 1F, 1F);
+        if (p < 0.08) { // the starting gates fly up
+            double lift = ease(p / 0.03) * 34, gone = ease((p - 0.04) / 0.04);
+            for (int i = 0; i <= n; i++) {
+                double pz = (i - n / 2.0) * gap;
+                s.box(19 - gone * 30, 14, pz, 3, 28, 1.6, 0xFFE8EAF0);
+                if (i < n) s.box(19 - gone * 30, 15 + lift, pz + gap / 2, 2, 12, gap - 2, color(i));
+            }
+        }
         Games.click(leader * 100 + (int) (p * 20));
         s.flush();
         if (done <= 0) { // progress along the top, out of the way of the winner shot
@@ -516,6 +553,8 @@ final class ArenaShows {
         int lit = p >= 1 ? winner : Math.floorMod(winner - (steps - hop), n);
         double tense = ease((p - 0.65) / 0.35);
         int beat = (int) (now / 400);
+        if (p > 0.65 && p < 1) Games.once("roll" + (int) (p * 110), "block.note_block.basedrum", 0.8F + (float) p * 0.4F, 0.8F);
+        if (p >= 1) Games.once("lock", "block.beacon.activate", 1.3F, 1F);
 
         s.sky(x, y, w, h, 0xFF07041A, 0xFF1A0A30, 0);
         for (int i = 0; i < 34; i++) { // equaliser wall
@@ -531,7 +570,7 @@ final class ArenaShows {
             }
         }
         sunburst(0xFFFFF3A0);
-        camera(Math.sin(p * 6) * 0.32 * (1 - tense * 0.7), 0.6, 1.0 + tense * 0.1, 0, 10, 0,
+        camera(Math.sin(p * 6) * 0.32 * (1 - tense * 0.7), 0.6, 1.02, 0, 10, 0,
                 homeX(winner), 72, homeZ(winner));
         double size = bodySize();
 
@@ -607,6 +646,13 @@ final class ArenaShows {
             if (alt[i] > alt[leader]) leader = i;
         }
         double high = clamp(alt[leader] / 900);
+        if (p > 0.005) Games.once("lift", "entity.firework_rocket.launch", 0.6F, 1F);
+        if (p > 0.005) Games.once("lift2", "entity.generic.explode", 1.5F, 0.4F);
+        for (int i = 0; i < n; i++) {
+            if (i != winner && p > 0.72 + luck(i, 14) * 0.24) {
+                Games.once("boom" + i, "entity.firework_rocket.blast", 0.8F + (float) luck(i, 15) * 0.5F, 0.8F);
+            }
+        }
         double gap = Math.min(52, 290.0 / n), scale = Math.min(1, gap / 34);
 
         s.sky(x, y, w, h, mix(0xFF2E6FD0, 0xFF02020C, high), mix(0xFFFFC080, 0xFF1A0E3C, high), (int) (high * 55));
