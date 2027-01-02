@@ -1,0 +1,254 @@
+package me.donutprofit;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+
+import java.util.*;
+
+/** The 50 games in 3D. The winner is already chosen; these only show it. */
+final class Arena {
+    // in the same order as Games.NAMES: how long each game lasts, and how many it shows at once
+    static final int[] SECONDS = {20, 22, 20, 35, 35, 24, 30, 35, 28, 26, 35, 35,
+            32, 32, 40, 24, 38, 36, 34, 36, 34, 30, 38, 26,
+            35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35,
+            40, 40, 40};
+    static final int[] CAPS = new int[SECONDS.length];
+    static {
+        java.util.Arrays.fill(CAPS, 60); // so a test with 50 shows all 50
+    }
+    static final int[] COLORS = {0xFF8B5CF6, 0xFFEF4444, 0xFFF59E0B, 0xFF10B981,
+            0xFF3B82F6, 0xFFEC4899, 0xFF14B8A6, 0xFFF97316};
+    static final double TAU = Math.PI * 2;
+
+    static GuiGraphics g;
+    static Scene3D s;
+    static int x, y, w, h, n, winner, game;
+    static long seed, now;
+    static double p, done; // done runs 0 to 1 just after the winner is shown
+    static List<String> names;
+
+    static double[] hurtAt = new double[0]; // progress at which each one loses an arm; 2 means never
+    private static final java.util.Map<Integer, double[]> WOUNDS = new java.util.LinkedHashMap<>(); // where
+    private static final java.util.Map<Integer, double[]> UNNAMED = new java.util.HashMap<>();
+    private static long woundSeed;
+
+    static void draw(GuiGraphics graphics, int left, int top, int width, int height, int which,
+                     List<String> all, int winnerAt, long random, double progress, double finished) {
+        g = graphics;
+        x = left;
+        y = top;
+        w = width;
+        h = height;
+        game = which;
+        seed = random;
+        p = progress;
+        done = finished;
+        now = System.currentTimeMillis();
+        cast(all, winnerAt);
+        s = new Scene3D(g, x + w / 2.0, y + h * 0.58);
+        if (seed != woundSeed) {
+            woundSeed = seed;
+            WOUNDS.clear();
+        }
+        UNNAMED.clear();
+        if (hurtAt.length < n) hurtAt = new double[n];
+        // injuries never change when anyone goes out, so the game takes just as long
+        for (int i = 0; i < n; i++) hurtAt[i] = luck(i, 810) < 0.55 ? 0.08 + luck(i, 811) * 0.7 : 2;
+        switch (game) {
+            case 0 -> ArenaShows.carousel();
+            case 1 -> ArenaShows.conveyor();
+            case 2 -> ArenaShows.drums();
+            case 3 -> ArenaShows.race();
+            case 5 -> ArenaShows.spotlight();
+            case 6 -> ArenaShows.rockets();
+            case 7 -> ArenaTricks.lava();
+            case 8 -> ArenaTricks.claw();
+            case 9 -> ArenaTricks.lottery();
+            case 15 -> ArenaTricks.plinko();
+            case 22 -> ArenaTricks.climb();
+            case 23 -> ArenaTricks.cards();
+            case 50, 51, 52 -> ArenaTricks.boss(game - ArenaTricks.BOSS);
+            default -> ArenaSurvival.survival();
+        }
+        // anyone injured whose name isn't showing gets it now, so the warning sign is always there
+        UNNAMED.forEach((i, at) -> s.warning(names.get(i), at[0], at[1], at[2], Ui.TEXT));
+        s.flush();
+        if (all.size() > n) {
+            String text = n + " finalists of " + all.size();
+            g.drawString(Minecraft.getInstance().font, text, x + w - 6 - Minecraft.getInstance().font.width(text),
+                    y + 5, Ui.DIM);
+        }
+    }
+
+    /** With a huge crowd only some are shown. The winner was already picked from everybody. */
+    static void cast(List<String> all, int winnerAt) {
+        int cap = CAPS[game];
+        if (all.size() <= cap) {
+            names = all;
+            winner = winnerAt;
+        } else {
+            Random r = new Random(seed);
+            List<String> others = new ArrayList<>(all);
+            String lucky = others.remove(winnerAt);
+            Collections.shuffle(others, r);
+            List<String> shown = new ArrayList<>(others.subList(0, cap - 1));
+            winner = r.nextInt(cap);
+            shown.add(winner, lucky);
+            names = shown;
+        }
+        n = names.size();
+    }
+
+    // ---------------------------------------------------------------- shared pieces
+
+    static int color(int i) {
+        return COLORS[Math.floorMod(i, COLORS.length)];
+    }
+
+    static double luck(int i, int salt) {
+        return new Random(seed + i * 7919L + salt * 104729L).nextDouble();
+    }
+
+    static double ease(double t) {
+        t = clamp(t);
+        return t * t * (3 - 2 * t);
+    }
+
+    static double clamp(double t) {
+        return Math.max(0, Math.min(1, t));
+    }
+
+    static double lerp(double a, double b, double t) {
+        return a + (b - a) * t;
+    }
+
+    /** The viewer's own zoom, set with the scroll wheel. */
+    static double viewZoom = 1;
+
+    static void scrollZoom(double notches) {
+        viewZoom = Math.max(0.35, Math.min(2.2, viewZoom * Math.pow(1.12, notches)));
+    }
+
+    /** Sets the view; once somebody has won it closes in on them. */
+    static void camera(double yaw, double pitch, double zoom, double lx, double ly, double lz,
+                               double wx, double wy, double wz) {
+        double t = ease(done);
+        s.camera(lerp(yaw, yaw * 0.3, t), lerp(pitch, 0.25, t), lerp(zoom * 0.9, Math.max(zoom, 1.9), t) * viewZoom,
+                lerp(lx, wx, t), lerp(ly, wy + 5, t), lerp(lz, wz, t));
+    }
+
+    static Scene3D.Pose at(double px, double py, double pz, double yaw, double size) {
+        return new Scene3D.Pose().move(px, py, pz).turnY(yaw).scale(size, size, size);
+    }
+
+    /** How big people are next to their surroundings. */
+    static final double PEOPLE = 0.72;
+
+    static void figure(int i, Scene3D.Pose pose, double walk, double raise) {
+        pose.scale(PEOPLE, PEOPLE, PEOPLE);
+        s.player(names.get(i), pose, walk, raise, lostArm(i));
+        if (!hurt(i)) return;
+        UNNAMED.put(i, pose.at(0, 39, 0));
+        if (Settings.blood) bleed(i, pose);
+    }
+
+    static java.util.Map<Integer, double[]> wounds() {
+        return WOUNDS;
+    }
+
+    static boolean hurt(int i) {
+        return p >= hurtAt[i];
+    }
+
+    /** Which arm is gone: -1 or 1, or 0 for neither. With Blood off nobody loses one. */
+    static int lostArm(int i) {
+        return Settings.blood && hurt(i) ? luck(i, 812) < 0.5 ? -1 : 1 : 0;
+    }
+
+    /** Blood pumping out of the stump and splashing about, with a big spray the moment it happens. */
+    private static void bleed(int i, Scene3D.Pose pose) {
+        int side = lostArm(i);
+        double[] from = pose.at(side * 6, 20, 0), out = pose.at(side * 16, 20, 0), feet = pose.at(0, 0, 0);
+        if (!WOUNDS.containsKey(i)) {
+            WOUNDS.put(i, new double[]{from[0], from[1], from[2], feet[1], System.currentTimeMillis()});
+            splat(5000 + i, from[0], from[1], from[2]);
+        }
+        double age = (System.currentTimeMillis() - WOUNDS.get(i)[4]) / 1000.0;
+        int drops = age < 1.2 ? 26 : 8;
+        for (int k = 0; k < drops; k++) {
+            double q = (now / 550.0 + k / (double) drops + i * 0.37) % 1;
+            double reach = (0.5 + luck(i * 31 + k, 813) * 1.6) * (age < 1.2 ? 2.2 : 1);
+            double px = from[0] + (out[0] - from[0]) * q * reach + (luck(i * 31 + k, 814) - 0.5) * 14 * q;
+            double pz = from[2] + (out[2] - from[2]) * q * reach + (luck(i * 31 + k, 815) - 0.5) * 14 * q;
+            double py = from[1] + q * (14 + luck(i * 31 + k, 816) * 18) - q * q * 48;
+            double big = 2.6 - q * 1.2;
+            s.box(px, Math.max(feet[1] + 0.5, py), pz, big, big, big, k % 3 == 0 ? 0xFF700000 : 0xFFC00000);
+        }
+    }
+
+    /** A player standing at a spot; the winner jumps for joy once the game is over. */
+    static void stand(int i, double px, double py, double pz, double yaw, double size, double walk) {
+        boolean cheering = done > 0 && i == winner;
+        if (cheering) py += Math.abs(Math.sin(now / 160.0)) * 9;
+        figure(i, at(px, py, pz, yaw, size), cheering ? 0 : walk, cheering ? 2.8 : 0);
+    }
+
+    static void tag(int i, double px, double py, double pz, boolean always) {
+        UNNAMED.remove(i);
+        int color = i == winner && done > 0 ? 0xFFFFD700 : Ui.TEXT;
+        if (hurt(i)) s.warning(names.get(i), px, py, pz, color);
+        else if (always || n <= 14 || i == winner && done > 0) s.label(names.get(i), px, py, pz, color);
+    }
+
+    static double swing(int i) {
+        return Math.sin(now / 130.0 + i) * 0.7;
+    }
+
+    static void splat(int key, double px, double py, double pz) {
+        double[] at = s.project(px, py, pz);
+        Games.splat(key, (int) at[0] - x, (int) at[1] - y);
+    }
+
+    static void floor(double halfW, double halfD, int top, int side) {
+        s.blockNow(new Scene3D.Pose(), -halfW, -10, -halfD, halfW, 0, halfD, side);
+        s.blockNow(new Scene3D.Pose(), -halfW + 3, 0, -halfD + 3, halfW - 3, 0.5, halfD - 3, top);
+    }
+
+    // crowd layout: rows on the floor
+    static int cols() {
+        return Math.max(1, Math.min(n, (int) Math.ceil(Math.sqrt(n * 3.0))));
+    }
+
+    static double homeX(int i) {
+        int cols = cols(), rows = (n + cols - 1) / cols, row = i / cols;
+        int inRow = row == rows - 1 ? n - row * cols : cols;
+        return (i % cols - (inRow - 1) / 2.0) * Math.min(44, 270.0 / cols);
+    }
+
+    static double homeZ(int i) {
+        int cols = cols(), rows = (n + cols - 1) / cols;
+        return (i / cols - (rows - 1) / 2.0) * Math.min(48, 120.0 / rows);
+    }
+
+    static double bodySize() {
+        return Math.max(0.55, Math.min(1.1, Math.min(44, 270.0 / cols()) / 30));
+    }
+
+    static void balls(double px, double py, double pz, double spread, int count, int a, int b, int salt) {
+        for (int i = 0; i < count; i++) { // an explosion or a splash made of little cubes
+            double angle = luck(i, salt) * TAU, far = (0.3 + luck(i, salt + 1) * 0.7) * spread;
+            double size = 2 + luck(i, salt + 2) * 5;
+            s.box(px + Math.cos(angle) * far, py + (luck(i, salt + 3) - 0.3) * spread,
+                    pz + Math.sin(angle) * far * 0.6, size, size, size, i % 2 == 0 ? a : b);
+        }
+    }
+
+    static List<Integer> losers() {
+        List<Integer> order = new ArrayList<>();
+        for (int i = 0; i < n; i++) if (i != winner) order.add(i);
+        Collections.shuffle(order, new Random(seed));
+        return order;
+    }
+
+}
