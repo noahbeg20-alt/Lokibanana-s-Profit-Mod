@@ -380,11 +380,12 @@ final class ArenaTricks {
 
     static void climb() {
         double[] up = new double[n];
+        double top = Math.max(520, 38 * Games.seconds()); // about the pace of a real ladder
         int leader = 0;
         for (int i = 0; i < n; i++) {
             double base = i == winner ? Math.pow(p, 1.1) : (0.4 + luck(i, 3) * 0.48) * Math.pow(p, 0.85);
             double slip = Math.max(0, Math.sin(p * 22 + luck(i, 4) * 9) - 0.6) * 0.09 * Math.sin(p * Math.PI);
-            up[i] = clamp(base - slip) * 520;
+            up[i] = clamp(base - slip) * top;
             if (up[i] > up[leader]) leader = i;
         }
         double gap = Math.min(34, 290.0 / n);
@@ -394,7 +395,7 @@ final class ArenaTricks {
         }
         if (p >= 1) Games.once("summit", "entity.player.levelup", 1.2F, 1F);
         double look = Math.max(38, up[leader] - 22);
-        double high = clamp(look / 500);
+        double high = clamp(look / (top - 20));
         // the sky darkens to space the higher they get
         s.sky(x, y, w, h, mix(0xFF4A90E8, 0xFF05061A, high), mix(0xFFBFE6FF, 0xFF3A2A70, high),
                 (int) (high * 60));
@@ -408,12 +409,12 @@ final class ArenaTricks {
             rect(cx - wide / 2, cy - 4, cx + wide / 2, cy, colour);
             rect(cx - wide / 3, cy + 6, cx + wide, cy + 9, colour);
         }
-        camera(Math.sin(p * 5) * 0.35, 0.25, 0.95, 0, look, 0, (winner - (n - 1) / 2.0) * gap, 532, 0);
-        double bottom = Math.max(0, up[leader] - 210), ceiling = Math.min(520, bottom + 340);
+        camera(Math.sin(p * 5) * 0.35, 0.25, 0.95, 0, look, 0, (winner - (n - 1) / 2.0) * gap, top + 12, 0);
+        double bottom = Math.max(0, up[leader] - 210), ceiling = Math.min(top, bottom + 340);
         if (bottom == 0) s.tiles(176, 44, 22, 0xFF5FAE4A, 0xFF4E9A3C, 0xFF5A3E28);
         // the cliff, in strata
         for (int k = (int) (bottom / 26); k * 26 < ceiling; k++) {
-            double y0 = k * 26, y1 = Math.min(520, y0 + 26);
+            double y0 = k * 26, y1 = Math.min(top, y0 + 26);
             s.blockNow(new Scene3D.Pose(), -166 - k % 3 * 3, y0, -30, 166 + (k + 1) % 3 * 3, y1, -18,
                     k % 2 == 0 ? 0xFF7A5A48 : 0xFF6A4C3E);
             for (int i = 0; i < 5; i++) {
@@ -431,29 +432,29 @@ final class ArenaTricks {
                 s.blockNow(new Scene3D.Pose(), px - 6, rung, -13, px + 6, rung + 2.5, -12, 0xFFE0AE66);
             }
         }
-        if (look > 330) { // the summit
-            s.blockNow(new Scene3D.Pose(), -176, 514, -34, 176, 522, 6, 0xFF8A8590);
+        if (look > top - 190) { // the summit
+            s.blockNow(new Scene3D.Pose(), -176, top - 6, -34, 176, top + 2, 6, 0xFF8A8590);
             for (int i = 0; i < n; i++) {
                 double px = (i - (n - 1) / 2.0) * gap;
-                s.box(px, 527, -4, gap - 3, 6, 20, i == winner && p >= 1 ? 0xFFFFD700 : color(i));
+                s.box(px, top + 7, -4, gap - 3, 6, 20, i == winner && p >= 1 ? 0xFFFFD700 : color(i));
             }
             for (int side = -1; side <= 1; side += 2) {
-                s.box(side * 168, 555, -20, 4, 70, 4, 0xFFE8ECF8);
+                s.box(side * 168, top + 35, -20, 4, 70, 4, 0xFFE8ECF8);
                 for (int k = 0; k < 5; k++) {
-                    s.box(side * (164 - k * 6), 580 + Math.sin(now / 150.0 + k) * 2, -20, 6, 16 - k * 2, 2,
+                    s.box(side * (164 - k * 6), top + 60 + Math.sin(now / 150.0 + k) * 2, -20, 6, 16 - k * 2, 2,
                             0xFFE8304A);
                 }
             }
-            if (p >= 1) halo((winner - (n - 1) / 2.0) * gap, 548, -10, 45, 0xFFE060, 1);
+            if (p >= 1) halo((winner - (n - 1) / 2.0) * gap, top + 28, -10, 45, 0xFFE060, 1);
         }
-        for (int mark = 130; mark < 520; mark += 130) { // height flags
+        for (int mark = (int) (top / 4); mark < top; mark += (int) (top / 4)) { // height flags
             if (mark < bottom || mark > ceiling) continue;
             s.blockNow(new Scene3D.Pose(), -172, mark, -16, 172, mark + 2, -15, 0x90FFE860);
             s.label(mark / 5 + "m", -158, mark + 3, -14, 0xFFFFE860);
         }
         for (int i = 0; i < n; i++) {
             double px = (i - (n - 1) / 2.0) * gap;
-            boolean top = i == winner && p >= 1;
+            boolean atTop = i == winner && p >= 1;
             double slip = Math.sin(p * 22 + luck(i, 4) * 9) - 0.6;
             boolean slipping = slip > 0 && p > 0.05 && p < 0.95;
             if (slipping) { // a falling rock knocked them down
@@ -461,9 +462,9 @@ final class ArenaTricks {
                 s.ball(px + Math.sin(i * 3.0) * 4, up[i] + 95 - fall * 60, 2, 6, 0xFF8A8084);
             }
             double size = Math.min(1.1, gap / 23);
-            stand(i, px + (slipping ? Math.sin(now / 30.0) * 1.5 : 0), top ? 530 : up[i], -2, top ? 0 : Math.PI,
+            stand(i, px + (slipping ? Math.sin(now / 30.0) * 1.5 : 0), atTop ? top + 10 : up[i], -2, atTop ? 0 : Math.PI,
                     size, p > 0 && p < 1 ? swing(i) * (slipping ? 2.4 : 1.6) : 0);
-            tag(i, px, (top ? 530 : up[i]) + 36 * Arena.PEOPLE * size, -2, i == leader);
+            tag(i, px, (atTop ? top + 10 : up[i]) + 36 * Arena.PEOPLE * size, -2, i == leader);
         }
         s.flush();
         if (done > 0) for (int i = 0; i < 3; i++) {
@@ -783,7 +784,8 @@ final class ArenaTricks {
         double[] deaths = new double[n];
         for (int i = 0; i < n; i++) deaths[i] = out[i] < count ? hitAt(out[i], count) * seconds : 1e9;
         // the other two bosses hold the back of their arena
-        Crowd.make(seed, n, seconds, deaths, 0, false, which == 0 ? -75 : -25, 80);
+        Crowd.make(seed, n, seconds, deaths, 0, false, (which == 0 ? -75 : -25) * deeper(n), 80 * deeper(n),
+                152 * wider(n), new double[0][]);
         double slot = 0.84 / Math.max(1, count) * seconds;
         double lead = Math.max(1.0, slot * HIT), follow = Math.max(2.0, slot * (1 - HIT));
         double[] since = new double[count];
@@ -798,7 +800,7 @@ final class ArenaTricks {
         if (slot > 1.4) { // time to walk from one to the next
             double[] from = gone > 0 && count > 0 ? reach(spot(which, order.get(Math.min(gone, count) - 1), out, count), homeZ) : home;
             double[] to = attacking ? reach(spot(which, victim, out, count), homeZ) : from;
-            double walked = ease(t / 0.45);
+            double walked = ease(t * slot / Math.min(0.9, slot * 0.45)); // a stride, not a stroll
             bx = lerp(from[0], to[0], walked);
             bz = lerp(from[1], to[1], walked);
         } else { // a big crowd: glide through the middle of the next few, never jumping
@@ -823,9 +825,12 @@ final class ArenaTricks {
         double wind = untilHit > 0 && untilHit < 0.7 ? ease(1 - untilHit / 0.7) : 0;
         int phase = phase(dead, count);
         double[] champ = spot(which, winner, out, count);
-        camera(0, 0.46, 0.68, bx * 0.15, 36, 0, champ[0], 0, champ[1]);
+        camera(0, 0.46, 0.68 / Math.pow(wider(n), 0.85), bx * 0.15, 36, 0, champ[0], 0, champ[1]);
 
+        s.spreadX = wider(n); // the stage grows with the crowd
+        s.spreadZ = deeper(n);
         bossStage(which); // each has its own arena, so no shared stadium over the top
+        s.spreadX = s.spreadZ = 1;
         // how the boss got here and how it goes
         double beaten = done > 0 ? late : 0; // seconds since the last blow
         double burst = beaten - 1.7;
@@ -1015,11 +1020,13 @@ final class ArenaTricks {
         String name = which == 0 ? Minecraft.getInstance().getUser().getName() : BOSS_NAMES[which];
         double health = done > 0 ? 0 : 1 - 0.85 * dead / Math.max(1, count);
         int mid = x + w / 2;
-        g.fill(mid - 72, y + 3, mid + 72, y + 21, 0xC0000000);
-        g.drawCenteredString(font, done > 0 && beaten > 1.7 ? "BOSS DEFEATED" : "BOSS " + name, mid, y + 5, BOSS_COLORS[which]);
-        g.fill(mid - 68, y + 15, mid + 68, y + 19, 0xFF3A0A0A);
-        g.fill(mid - 68, y + 15, mid - 68 + (int) (136 * health * ease(arrive)), y + 19, 0xFFE02030);
-        for (int k = 1; k < 3; k++) g.fill(mid - 68 + k * 45, y + 15, mid - 67 + k * 45, y + 19, 0xFF000000);
+        if (p > 0) { // not over the intro title
+            g.fill(mid - 72, y + 3, mid + 72, y + 21, 0xC0000000);
+            g.drawCenteredString(font, done > 0 && beaten > 1.7 ? "BOSS DEFEATED" : "BOSS " + name, mid, y + 5, BOSS_COLORS[which]);
+            g.fill(mid - 68, y + 15, mid + 68, y + 19, 0xFF3A0A0A);
+            g.fill(mid - 68, y + 15, mid - 68 + (int) (136 * health * ease(arrive)), y + 19, 0xFFE02030);
+            for (int k = 1; k < 3; k++) g.fill(mid - 68 + k * 45, y + 15, mid - 67 + k * 45, y + 19, 0xFF000000);
+        }
         if (arrive < 1 && p > 0) { // name card
             int slide = (int) ((1 - ease(arrive / 0.25)) * w);
             g.fill(x - slide, y + h - 68, x + w - slide, y + h - 28, 0xC8000000);

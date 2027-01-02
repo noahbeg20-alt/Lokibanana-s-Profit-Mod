@@ -30,7 +30,7 @@ final class MenuScreen extends Screen {
     private double cursor = 1; // where the graph line was last put, 0 to 1
     private int tab, scroll; // tab: 0 Home, 1 Money, 2 Settings, 3 Style
     private PlayerModel wide, slim;
-    private EditBox search;
+    private EditBox search, menuSearch;
     private String query = "";
     private int sub; // Money pages: 0 Payments, 1 Stats, 2 Pop-ups, 3 Sound
     private int design = 2; // which page under Style
@@ -60,6 +60,7 @@ final class MenuScreen extends Screen {
             scroll = 0;
         });
         search.visible = false;
+        menuSearch = field(menuSearch == null ? "" : menuSearch.getValue(), "Search", 20, t -> {});
         addWidget(search); // drawn by hand, on top of the panel
         twitchBox = field(Settings.twitch, "Twitch name", 25, t -> Settings.twitch = t);
         youtubeBox = field(Settings.youtube, "YouTube @name", 100, t -> Settings.youtube = t);
@@ -98,9 +99,15 @@ final class MenuScreen extends Screen {
         return false;
     }
 
+    /** The menu size you chose, made smaller if the window couldn't fit it. */
+    private float zoom() {
+        return Math.min(Settings.menuScale / 100F,
+                Math.min((width - 6F) / Shell.W, (height - 6F) / Shell.H));
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent raw, boolean doubled) {
-        double zoom = Settings.menuScale / 100.0;
+        double zoom = zoom();
         MouseButtonEvent event = new MouseButtonEvent((raw.x() - width * (1 - zoom) / 2) / zoom,
                 (raw.y() - height * (1 - zoom) / 2) / zoom, raw.buttonInfo());
         if (event.button() == 0) {
@@ -187,13 +194,18 @@ final class MenuScreen extends Screen {
                 }));
 
         Ui.round(g, x, y + 18, w, 52, Ui.CARD); // live preview
-        Popups.draw(g, "Lokibanana", 100e6, x + w / 2,
-                y + (Settings.popupStyle == 5 ? 22 : 29), 1F, w);
+        if (Settings.popupStyle == 9) { // show how they stack
+            Popups.draw(g, "Lokibanana", 200e6, x + w / 2, y + 20, 1F, w);
+            Popups.draw(g, "Lokibanana", 200e6, x + w / 2, y + 40, 1F, w);
+            Popups.total(g, 400e6, x + w / 2, y + 60);
+        } else {
+            Popups.draw(g, "Lokibanana", 100e6, x + w / 2, y + (Settings.popupStyle == 5 ? 22 : 29), 1F, w);
+        }
 
-        int third = (w - 8) / 3;
+        int fifth = (w - 16) / 5;
         for (int i = 0; i < Popups.STYLES.length; i++) {
             int style = i;
-            button(g, x + (i % 3) * (third + 4), y + 74 + (i / 3) * 17, third, Popups.STYLES[i],
+            button(g, x + (i % 5) * (fifth + 4), y + 74 + (i / 5) * 17, fifth, Popups.STYLES[i],
                     Settings.popupStyle == i, () -> {
                         Settings.popupStyle = style;
                         Settings.save();
@@ -252,9 +264,12 @@ final class MenuScreen extends Screen {
                 Minecraft.getInstance().setScreen(new ChatGameScreen(this));
             });
         }
-        button(g, x + half + 4, y + 54, half, "Reset Scores", false, ChatGames.scores::clear);
+        if (ChatGames.game >= 0 && !ChatGames.over()) {
+            button(g, x + half + 4, y + 54, half, "Back To Question", true,
+                    () -> Minecraft.getInstance().setScreen(new ChatGameScreen(this)));
+        }
         g.drawString(font, "In the giveaway: " + Giveaway.entries.size(), x, y + 78, Ui.TEXT);
-        g.drawString(font, "They answer with !answer in chat", x, y + 90, Ui.DIM);
+        g.drawString(font, "One question. First right !answer wins", x, y + 90, Ui.DIM);
         if (Giveaway.entries.isEmpty()) {
             g.drawString(font, "Start a giveaway on Setup first", x, y + 102, 0xFFFF8088);
         }
@@ -358,18 +373,25 @@ final class MenuScreen extends Screen {
             g.drawString(font, "Winner: " + Giveaway.winner, x, y + 126, Ui.GREEN);
             button(g, x, y + 140, half, "Reroll", false, Giveaway::pick);
         } else if (!Giveaway.entries.isEmpty() && !Games.playing()) {
-            button(g, x, y + 126, half, "Quick Pick", false, Giveaway::pick);
-            button(g, x + half + 4, y + 126, half, "Play A Game", false, () -> giveawayPage = 2);
+            int third = (w - 8) / 3;
+            button(g, x, y + 126, third, "Quick Pick", false, Giveaway::pick);
+            button(g, x + third + 4, y + 126, third, "Play A Game", false, () -> giveawayPage = 2);
+            button(g, x + (third + 4) * 2, y + 126, third, "Chat Game", false, () -> giveawayPage = 3);
         }
     }
 
-    private int gamesPage; // 24 games to a page
+    private int gamesPage; // 24 games to a page, then the chat games
 
 
     private void games(GuiGraphics g, int x, int y, int w) {
         int col = (w - 12) / 4;
-        int pages = (Games.NAMES.length + 23) / 24;
+        int arena = (Games.NAMES.length + 23) / 24, pages = arena + 1;
         gamesPage = Math.floorMod(gamesPage, pages);
+        if (gamesPage == arena) {
+            chatGames(g, x, y + 2, w);
+            button(g, x + w - 100, y + 121, 100, "Next Page " + pages + "/" + pages, true, () -> gamesPage++);
+            return;
+        }
         for (int i = gamesPage * 24; i < Math.min(Games.NAMES.length, gamesPage * 24 + 24); i++) {
             int game = i, slot = i % 24;
             int bx = x + (slot % 4) * (col + 4), by = y + 23 + (slot / 4) * 16;
@@ -379,19 +401,19 @@ final class MenuScreen extends Screen {
             Icons.draw(g, i, bx + 2, by + 1, 24, 12);
             g.drawString(font, Games.NAMES[i], bx + 28, by + 3, Ui.TEXT, false);
         }
-        int third = (w - 8) / 3;
-        button(g, x + (third + 4) * 2, y + 121, third, "More Games " + (gamesPage + 1) + "/" + pages, false,
-                () -> gamesPage++);
-        button(g, x, y + 121, third, "Test Mode: " + onOff(Games.test), Games.test, () -> Games.test = !Games.test);
-        button(g, x + third + 4, y + 121, third, "Blood: " + onOff(Settings.blood), Settings.blood, () -> {
+        int quarter = (w - 12) / 4;
+        button(g, x, y + 121, quarter, "Test: " + onOff(Games.test), Games.test, () -> Games.test = !Games.test);
+        button(g, x + quarter + 4, y + 121, quarter, "Blood: " + onOff(Settings.blood), Settings.blood, () -> {
             Settings.blood = !Settings.blood;
             Settings.save();
         });
-        button(g, x + (third + 4) * 2, y + 121, third, "Music: " + onOff(Settings.gameMusic), Settings.gameMusic, () -> {
+        button(g, x + (quarter + 4) * 2, y + 121, quarter, "Music: " + onOff(Settings.gameMusic), Settings.gameMusic, () -> {
             Settings.gameMusic = !Settings.gameMusic;
             Settings.save();
             GameMusic.stop();
         });
+        button(g, x + (quarter + 4) * 3, y + 121, quarter, "Next Page " + (gamesPage + 1) + "/" + pages, true,
+                () -> gamesPage++);
         if (Games.test) {
             button(g, x, y + 138, 150, "Test players: " + Games.testPlayers, false, Games::nextTestSize);
         } else {
@@ -635,7 +657,7 @@ final class MenuScreen extends Screen {
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         if (sliding == null) return super.mouseDragged(event, dx, dy);
-        double zoom = Settings.menuScale / 100.0;
+        double zoom = zoom();
         slide((event.x() - width * (1 - zoom) / 2) / zoom);
         return true;
     }
@@ -665,6 +687,11 @@ final class MenuScreen extends Screen {
         hits.add(new Hit(x, y, w, h, action));
     }
 
+    /** True while the mouse is over this. */
+    boolean over(int x, int y, int w, int h) {
+        return mouse[0] >= x && mouse[0] < x + w && mouse[1] >= y && mouse[1] < y + h;
+    }
+
     void button(GuiGraphics g, int x, int y, int w, String label, boolean on, Runnable action) {
         boolean hover = mouse[0] >= x && mouse[0] < x + w && mouse[1] >= y && mouse[1] < y + 14;
         Ui.round(g, x, y, w, 14, on ? Ui.PURPLE : hover ? Ui.PURPLE_HOVER : Ui.CARD);
@@ -683,9 +710,8 @@ final class MenuScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
-        if (tab == 3 && design == 6) AfkScreen.preview(g, width, height); // the screen you're setting up
         super.render(g, mouseX, mouseY, delta);
-        float zoom = Settings.menuScale / 100F;
+        float zoom = zoom();
         Ui.zoom = zoom;
         Ui.offsetX = width * (1 - zoom) / 2;
         Ui.offsetY = height * (1 - zoom) / 2;
@@ -698,40 +724,89 @@ final class MenuScreen extends Screen {
         Ui.offsetX = Ui.offsetY = 0F;
     }
 
-    private static final int IMPACT = 2; // its place in LyricStyle.FONTS
-
-    /** The mod's name, glowing, with the colours running through it and a light sweeping underneath. */
-    private void logo(GuiGraphics g, int mid, int y) {
-        long time = System.currentTimeMillis();
-        word(g, "LOKI'S", mid, y, 1.7F, time, 0);
-        word(g, "VISUAL MOD", mid, y + 17, 1F, time, 6);
-        for (int i = 0; i < 60; i++) { // the underline, brightest where the light is passing
-            double far = Math.abs(i / 60.0 - (time % 2200 / 2200.0 * 1.6 - 0.3));
-            int alpha = (int) (60 + 195 * Math.max(0, 1 - far * 4));
-            g.fill(mid - 30 + i, y + 28, mid - 29 + i, y + 29, alpha << 24 | LyricStyle.neon(time / 3000.0 + i / 120.0));
-        }
+    private boolean selected(Shell.Entry e) {
+        if (e.tab() == Shell.SKY) return tab == 3 && design == 2 && !StylePages.onWeather();
+        if (e.tab() == Shell.WEATHER) return tab == 3 && design == 2 && StylePages.onWeather();
+        if (e.tab() == 3) return tab == 3 && design != 2;
+        return tab == e.tab();
     }
 
-    /** One word of the logo, letter by letter so each can have its own colour. */
-    private void word(GuiGraphics g, String text, int mid, int y, float scale, long time, int from) {
-        var whole = Lyrics.styled(text, IMPACT);
-        float wide = font.width(whole);
-        scale = Math.min(scale, 66 / Math.max(1, wide)); // never into the page beside it
-        g.pose().pushMatrix();
-        g.pose().translate(mid - wide * scale / 2, y);
-        g.pose().scale(scale, scale);
-        int at = 0;
-        for (int i = 0; i < text.length(); i++) {
-            var letter = Lyrics.styled(text.substring(i, i + 1), IMPACT);
-            int color = LyricStyle.neon(time / 3000.0 - (from + i) / 18.0);
-            for (int[] off : new int[][]{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}) { // glow
-                g.drawString(font, letter, at + off[0], off[1], 0x48000000 | color, false);
-            }
-            g.drawString(font, letter, at + 1, 1, 0xC0000000, false);
-            g.drawString(font, letter, at, 0, 0xFF000000 | color, false);
-            at += font.width(letter);
+    private void open(Shell.Entry e) {
+        if (e.tab() == Shell.SKY || e.tab() == Shell.WEATHER) {
+            tab = 3;
+            design = 2;
+            StylePages.show(e.tab() == Shell.WEATHER);
+        } else {
+            tab = e.tab();
+            if (tab == 3 && design == 2) design = 0;
         }
-        g.pose().popMatrix();
+        scroll = 0;
+    }
+
+    /** Whether something on that page is switched on, for its dot. */
+    private static boolean live(Shell.Entry e) {
+        if (e.tab() == Shell.SKY) return Settings.sky >= 0 || Settings.endSky >= 0 || Settings.clouds >= 0 || Settings.aurora;
+        if (e.tab() == Shell.WEATHER) return Settings.weather >= 0;
+        return e.tab() == 1 && Settings.hud;
+    }
+
+    /** The window, its side bar and the title across the top. */
+    private void frame(GuiGraphics g, int x, int y, float delta) {
+        int accent = 0xFF000000 | Ui.PURPLE;
+        Ui.round(g, x, y, Shell.W, Shell.H, 10, Shell.WINDOW);
+        Ui.round(g, x, y, Shell.SIDE - 4, Shell.H, 10, Shell.RAIL);
+        Ui.outline(g, x, y, Shell.W, Shell.H, 10, accent);
+        Shell.brand(g, font, x + 8, y + 7);
+
+        Ui.round(g, x + 6, y + 33, 84, 14, Shell.FIELD);
+        Shell.glass(g, x + 10, y + 36);
+        menuSearch.visible = true;
+        menuSearch.setX(x + 23);
+        menuSearch.setY(y + 36);
+        menuSearch.setWidth(64);
+        menuSearch.render(g, mouse[0], mouse[1], delta);
+
+        String wanted = menuSearch.getValue().trim().toLowerCase(java.util.Locale.ROOT);
+        int row = y + 51, group = 0;
+        Shell.Entry current = Shell.ENTRIES[0];
+        for (Shell.Entry e : Shell.ENTRIES) {
+            if (selected(e)) current = e;
+            if (!wanted.isEmpty() && !(e.name() + " " + e.words()).toLowerCase(java.util.Locale.ROOT)
+                    .contains(wanted)) continue;
+            if (e.group() != group && wanted.isEmpty()) {
+                g.fill(x + 10, row + 1, x + 86, row + 2, Shell.LINE);
+                row += 4;
+            }
+            group = e.group();
+            boolean on = selected(e), hover = over(x + 5, row, 86, 13);
+            if (on) {
+                Ui.round(g, x + 5, row, 86, 13, 4, 0x60000000 | Ui.PURPLE & 0xFFFFFF);
+                g.fill(x + 5, row + 2, x + 7, row + 11, accent);
+            } else if (hover) {
+                Ui.round(g, x + 5, row, 86, 13, 4, 0x28FFFFFF);
+            }
+            Shell.icon(g, e.icon(), x + 11, row + 2, on ? Ui.TEXT : Shell.MUTED);
+            g.drawString(font, e.name(), x + 25, row + 3, on ? Ui.TEXT : 0xFFD0D8EC, false);
+            if (live(e)) Ui.round(g, x + 83, row + 5, 4, 4, accent);
+            hit(x + 5, row, 86, 13, () -> open(e));
+            row += 13;
+        }
+
+        g.fill(x + 10, y + Shell.H - 27, x + 86, y + Shell.H - 26, Shell.LINE);
+        Shell.small(g, font, "PROFILE", x + 11, y + Shell.H - 22, 0.75F, Shell.MUTED);
+        g.drawString(font, Minecraft.getInstance().getUser().getName(), x + 11, y + Shell.H - 13, Ui.TEXT, false);
+
+        int left = x + Shell.SIDE + 2;
+        Shell.small(g, font, current.name(), left, y + 9, 1.4F, Ui.TEXT);
+        int after = left + (int) (font.width(current.name()) * 1.4F) + 8;
+        Shell.small(g, font, current.about(), after, y + 13, 0.8F, Shell.MUTED);
+        int right = x + Shell.W;
+        if (over(right - 36, y + 7, 14, 14)) Ui.round(g, right - 36, y + 7, 14, 14, 4, 0x28FFFFFF);
+        Shell.house(g, right - 33, y + 9, 0xFFD0D8EC);
+        hit(right - 36, y + 7, 14, 14, () -> tab = 0);
+        if (over(right - 19, y + 7, 14, 14)) Ui.round(g, right - 19, y + 7, 14, 14, 4, 0x60FF4040);
+        g.drawString(font, "x", right - 14, y + 10, Ui.TEXT, false);
+        hit(right - 19, y + 7, 14, 14, this::onClose);
     }
 
     private void drawMenu(GuiGraphics g, int mouseX, int mouseY, float delta) {
@@ -742,31 +817,17 @@ final class MenuScreen extends Screen {
         if (!search.visible && getFocused() == search) setFocused(null);
         mouse[0] = mouseX;
         mouse[1] = mouseY;
-        int w = Math.min(420, (int) (width * 100F / Settings.menuScale) - 8),
-                h = Math.min(220, (int) (height * 100F / Settings.menuScale) - 8);
-        int x = (width - w) / 2, y = (height - h) / 2;
-        Ui.round(g, x, y, w, h, Ui.PANEL);
-        logo(g, x + 38, y + 5);
-        int gap = Math.max(12, Math.min(15, (h - 72) / 9)); // tabs close up on a short menu
-
-        button(g, x + 6, y + 36, 52, "Home", tab == 0, () -> tab = 0);
-        button(g, x + 6, y + 36 + gap * 1, 52, "Money", tab == 1, () -> tab = 1);
-        button(g, x + 6, y + 36 + gap * 2, 52, "Giveaway", tab == 4, () -> tab = 4);
-        button(g, x + 6, y + h - 20, 52, "Close", false, this::onClose);
-
-        button(g, x + 6, y + 36 + gap * 3, 52, "Auctions", tab == 5, () -> tab = 5);
-        button(g, x + 6, y + 36 + gap * 4, 52, "Music", tab == 6, () -> tab = 6);
-        button(g, x + 6, y + 36 + gap * 5, 52, "Skins", tab == 7, () -> tab = 7);
-        button(g, x + 6, y + 36 + gap * 8, 52, "Cosmetics", tab == 9, () -> tab = 9);
-        button(g, x + 6, y + 36 + gap * 7, 52, "Extras", tab == 8, () -> tab = 8);
-        button(g, x + 6, y + 36 + gap * 6, 52, "Style", tab == 3, () -> tab = 3);
-        button(g, x + 6, y + h - 36, 52, "Settings", tab == 2, () -> tab = 2); // always at the bottom
+        int x = (width - Shell.W) / 2, y = (height - Shell.H) / 2;
+        frame(g, x, y, delta);
+        // from here on, the space to the right of the side bar and under the title
+        y += Shell.HEAD;
+        int h = Shell.H - Shell.HEAD;
         for (EditBox box : List.of(twitchBox, youtubeBox, commandBox)) {
             box.visible = tab == 4 && giveawayPage == 0;
             if (!box.visible && getFocused() == box) setFocused(null);
         }
 
-        int cx = x + 76, cw = w - 82;
+        int cx = x + Shell.SIDE + 2, cw = Shell.W - Shell.SIDE - 8;
         itemBox.visible = tab == 5 && AuctionMenu.page == 0;
         if (!itemBox.visible && getFocused() == itemBox) setFocused(null);
         if (tab == 5) {
@@ -826,11 +887,21 @@ final class MenuScreen extends Screen {
             return;
         }
         if (tab == 3) {
-            int text = 0;
-            for (String name : StylePages.TABS) text += font.width(name);
-            int pad = Math.max(2, (cw - text - 16) / StylePages.TABS.length);
+            if (design == 2) { // Sky and Weather have their own places in the side bar
+                StylePages.draw(this, g, design, cx, y + 6, cw);
+                return;
+            }
+            int text = 0, shown = 0;
+            for (int i = 0; i < StylePages.TABS.length; i++) {
+                if (i != 2) {
+                    text += font.width(StylePages.TABS[i]);
+                    shown++;
+                }
+            }
+            int pad = Math.max(2, (cw - text - 2 * shown) / shown);
             int tx = cx;
             for (int i = 0; i < StylePages.TABS.length; i++) {
+                if (i == 2) continue;
                 int page = i, bw = font.width(StylePages.TABS[i]) + pad;
                 button(g, tx, y + 6, bw, StylePages.TABS[i], design == i, () -> design = page);
                 tx += bw + 2;

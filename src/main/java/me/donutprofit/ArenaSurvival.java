@@ -20,6 +20,26 @@ final class ArenaSurvival {
 
     private static double[] jump = new double[0], stride = new double[0];
 
+    /** Whether this game's floor has cover standing on it in the bigger sizes. */
+    private static boolean blocked() {
+        return game != 12 && game != 14 && game != 16 && game != 38 && game != 45;
+    }
+
+    /** A stack of crates, stone or ice to run round, whichever suits the place. */
+    private static void obstacle(double[] c) {
+        int body = switch (game) {
+            case 20, 32 -> 0xFFB8D8F8;
+            case 11, 39, 40, 47 -> 0xFF6E6660;
+            case 36 -> 0xFFE8709C;
+            default -> 0xFF9A6E3C;
+        };
+        double r = c[2];
+        shadowAt(c[0], c[1], r * 1.2, 0x60000000);
+        s.box(c[0], r * 0.7, c[1], r * 1.7, r * 1.4, r * 1.5, body);
+        s.box(c[0], r * 0.7, c[1], r * 1.76, r * 0.18, r * 1.56, mix(body, 0xFF000000, 0.35));
+        s.box(c[0] - r * 0.2, r * 1.85, c[1], r * 1.1, r * 0.9, r, mix(body, 0xFFFFFFFF, 0.12));
+    }
+
     /** Moves everybody along. Whoever is out stays where they were caught. */
     private static void run(int[] out, int count) {
         if (ax.length < n) {
@@ -40,7 +60,10 @@ final class ArenaSurvival {
                 Arena.hurtAt[i] = Math.max(0.02, diedAt[i] - (3 + luck(i, 820) * 9) / seconds);
             }
         }
-        Crowd.make(seed, n, seconds, deaths, game == 16 ? 1 : game == 12 ? 2 : 0, game == 14, -70, 70);
+        // rafts, balloons and the closing ring keep their floor clear
+        double deep = 70 * deeper(n);
+        Crowd.make(seed, n, seconds, deaths, game == 16 ? 1 : game == 12 ? 2 : 0, game == 14, -deep, deep,
+                152 * wider(n), blocked() ? cover(n) : new double[0][]);
         for (int i = 0; i < n; i++) {
             double at = Math.min(Math.min(1, p), diedAt[i]) * seconds;
             ax[i] = Crowd.x(i, at);
@@ -72,18 +95,22 @@ final class ArenaSurvival {
         double pull = 0; // the view holds still
         double shake = 0;
         double wide = game == 12 ? 0.9 : game == 13 || game == 17 || game == 19 ? 1.0 : 1.08;
-        camera(Math.sin(p * 5.5) * 0.36, 0.52, wide * 0.62 * (1 + pull), aimX * pull + Math.sin(now / 17.0) * shake,
+        camera(Math.sin(p * 5.5) * 0.36, 0.52, wide * 0.62 / Math.pow(wider(n), 0.85) * (1 + pull), aimX * pull + Math.sin(now / 17.0) * shake,
                 26 + lift * 0.5 + Math.cos(now / 13.0) * shake, aimZ * pull,
                 ax[winner], lift, az[winner]);
 
         backdrop();
+        s.spreadX = wider(n);
+        s.spreadZ = deeper(n);
         Scenery.world(s, game, now, clamp((p - 0.6) / 0.4));
         Scenery.draw(s, game, close, now);
+        s.spreadX = s.spreadZ = 1;
+        if (blocked()) for (double[] c : cover(n)) obstacle(c);
         // real seconds since each one's hit, so nothing speeds up or cuts off in a big crowd
         double[] since = new double[count];
         for (int k = 0; k < count; k++) since[k] = (p - diedAt[order.get(k)]) * seconds + late;
-        double lead = Math.max(Acts.lead(game), count == 0 ? 0 : 0.91 * seconds / count * HIT);
-        double follow = Math.max(1.9, count == 0 ? 0 : 0.91 * seconds / count * (1 - HIT));
+        // each attack happens at its own real speed, however long there is until the next one
+        double lead = Acts.lead(game), follow = 1.9;
         int next = -1;
         for (int k = 0; k < count; k++) {
             if (since[k] < 0) {
@@ -100,23 +127,12 @@ final class ArenaSurvival {
         }
         severed();
 
-        double intro = p * seconds; // everybody drops into the arena at the start
         for (int i = 0; i < n; i++) {
             double px = ax[i], pz = az[i];
             double py = lift + (game == 12 ? Math.sin(now / 400.0 + i) * 4 : 0);
             if (game == 16) {
                 py = Math.sin(now / 350.0 + i) * 1.5;
                 raft(px, py, pz, size);
-            }
-            if (p > 0 && intro < 1.8 && done == 0) {
-                double fall = (intro - luck(i, 830) * 0.9) / 0.6;
-                if (fall < 0) continue;
-                if (fall < 1) {
-                    shadowAt(px, pz, 4 + 4 * fall * size, 0x50000000);
-                    figure(i, at(px, py + 190 * (1 - fall * fall), pz, fall * TAU, size), swing(i), 2.7);
-                    continue;
-                }
-                if (fall < 1.6) Acts.puffs(px, py - 4, pz, (fall - 1) * 1.6, 3, 0xE8E0D0, 840 + i);
             }
             int k = out[i] < count ? out[i] : -1;
             double tau = k < 0 ? -1e9 : since[k];
@@ -173,7 +189,7 @@ final class ArenaSurvival {
                 Acts.wreck(game, ax[v], az[v], tau, side, k, color(v));
             }
         }
-        if (done == 0) solidExtras(size);
+        if (done == 0 && p > 0) solidExtras(size); // nothing dangerous during the intro
         s.flush(); // everything solid is down; effects go over the top
         for (int k = 0; k < count; k++) {
             double tau = since[k];
@@ -187,7 +203,7 @@ final class ArenaSurvival {
             double phase = HIT * clamp(1 + since[next] / lead);
             if (since[next] > -lead) marker(ax[v], lift, az[v], size, phase);
         }
-        if (done == 0) extras(size);
+        if (done == 0 && p > 0) extras(size);
         weather();
         // darker and colder than daylight, closing in at the edges
         g.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0x30080004);
@@ -222,8 +238,6 @@ final class ArenaSurvival {
             if (alive == 2 && (seed & 1) == 0) last = "FINAL 2: " + names.get(victim) + " vs " + names.get(winner);
             words(last, x + w / 2.0, y + 12, 1.5 + 0.15 * Math.abs(Math.sin(now / 160.0)), 0xFFFFD23F);
         }
-        String left = "Left: " + alive;
-        g.fill(x + 3, y + 3, x + 11 + font.width(left), y + 15, 0xB0000000);
         Games.click(gone);
     }
 
@@ -237,16 +251,16 @@ final class ArenaSurvival {
     private static double[] stray(int k, double every) {
         double f = now / every + k * 0.37;
         int go = (int) ((long) f % 997);
-        return new double[]{luck(k, 500 + go) * 280 - 140, luck(k, 1600 + go) * 130 - 65, f - Math.floor(f)};
+        return new double[]{(luck(k, 500 + go) * 280 - 140) * wider(n), (luck(k, 1600 + go) * 130 - 65) * deeper(n), f - Math.floor(f)};
     }
 
     private static void solidExtras(double size) {
-        for (int k = 0; k < 3; k++) {
+        for (int k = 0; k < 3 + tier(n) * 2; k++) { // more going on in a bigger place
             double[] at = stray(k, 1900);
             double u = at[2], side = k % 2 == 0 ? -1 : 1;
             switch (game) {
                 case 4 -> { // loose gloves flying across the ring
-                    double gx = side * (220 - u * 440), gy = 30 + Math.sin(u * 9) * 8;
+                    double gx = side * (220 - u * 440) * wider(n), gy = 30 + Math.sin(u * 9) * 8;
                     s.box(gx, gy, at[1], 20, 17, 15, 0xFFE02A3C);
                     s.box(gx + side * 12, gy, at[1], 6, 13, 13, 0xFFF5F5F5);
                 }
@@ -258,7 +272,7 @@ final class ArenaSurvival {
     }
 
     private static void extras(double size) {
-        for (int k = 0; k < 4; k++) {
+        for (int k = 0; k < 4 + tier(n) * 3; k++) {
             double[] at = stray(k, 2100);
             double px = at[0], pz = at[1], u = at[2], side = k % 2 == 0 ? -1 : 1;
             switch (game) {

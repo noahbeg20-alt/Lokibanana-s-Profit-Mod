@@ -21,7 +21,7 @@ final class Ui {
     }
 
     static int PURPLE = 0xE08B5CF6, PURPLE_HOVER = 0x908B5CF6; // set by the theme
-    static final int PANEL = 0x80101412, CARD = 0x60303634, TEXT = 0xFFFFFFFF,
+    static final int PANEL = 0x80101412, CARD = 0x703C4A70, TEXT = 0xFFFFFFFF,
             DIM = 0xFFAAAAAA, GREEN = 0xFF55FF88, RED = 0xFFFF5555;
 
     private static final int RADIUS = 6;

@@ -418,7 +418,7 @@ final class ArenaShows {
             0xFFEC5A9A, 0xFF22B8C8, 0xFFF4F4F4, 0xFFF97316, 0xFF2A2E3A};
 
     static void race() {
-        double length = 1100;
+        double length = Math.max(1100, 170 * Games.seconds()); // a horse gallops; the track is as long as it takes
         double[] d = new double[n];
         for (int i = 0; i < n; i++) {
             double base = i == winner ? Math.pow(p, 1.12) : (0.55 + luck(i, 3) * 0.4) * Math.pow(p, 0.9);
@@ -640,9 +640,10 @@ final class ArenaShows {
 
     static void rockets() {
         double[] alt = new double[n];
+        double ceiling = Math.max(1400, 110 * Games.seconds());
         int leader = 0;
         for (int i = 0; i < n; i++) {
-            alt[i] = (i == winner ? Math.pow(p, 1.3) : (0.35 + luck(i, 7) * 0.52) * Math.pow(p, 0.8)) * 1400;
+            alt[i] = (i == winner ? Math.pow(p, 1.3) : (0.35 + luck(i, 7) * 0.52) * Math.pow(p, 0.8)) * ceiling;
             if (alt[i] > alt[leader]) leader = i;
         }
         double high = clamp(alt[leader] / 900);
@@ -742,7 +743,7 @@ final class ArenaShows {
         int tall = h - 34;
         for (int i = 0; i < n; i++) {
             if (i != winner && p > 0.72 + luck(i, 14) * 0.24) continue;
-            int my = y + h - 16 - (int) (alt[i] / 1400 * tall);
+            int my = y + h - 16 - (int) (alt[i] / ceiling * tall);
             g.fill(x + w - 13, my, x + w - 5, my + 2, color(i));
         }
         vignette();

@@ -137,6 +137,33 @@ final class Arena {
     /** The viewer's own zoom, set with the scroll wheel. */
     static double viewZoom = 1;
 
+    // three sizes of every arena, picked by how many are playing before anything is built
+    static final String[] SIZES = {"MEDIUM", "LARGE", "HUGE"};
+    private static final double[] WIDER = {1, 1.24, 1.5}, DEEPER = {1, 1.17, 1.34};
+
+    static int tier(int players) {
+        return players >= 50 ? 2 : players >= 30 ? 1 : 0;
+    }
+
+    static double wider(int players) {
+        return WIDER[tier(players)];
+    }
+
+    static double deeper(int players) {
+        return DEEPER[tier(players)];
+    }
+
+    /** Things to run round in the bigger arenas, as {x, z, radius}. A medium floor is left clear. */
+    static double[][] cover(int players) {
+        double wx = 150 * wider(players), dz = 70 * deeper(players);
+        return switch (tier(players)) {
+            case 0 -> new double[0][];
+            case 1 -> new double[][]{{-wx * 0.7, -dz * 0.1, 13}, {wx * 0.7, dz * 0.25, 13}};
+            default -> new double[][]{{-wx * 0.74, -dz * 0.45, 13}, {wx * 0.74, -dz * 0.4, 13},
+                    {-wx * 0.45, dz * 0.4, 13}, {wx * 0.48, dz * 0.45, 13}, {0, -dz * 0.62, 15}};
+        };
+    }
+
     static void scrollZoom(double notches) {
         viewZoom = Math.max(0.35, Math.min(2.2, viewZoom * Math.pow(1.12, notches)));
     }

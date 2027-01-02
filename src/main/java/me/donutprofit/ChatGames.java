@@ -2,14 +2,12 @@ package me.donutprofit;
 
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
-/** Seven games your stream chat plays by typing. Only reads chat, never posts. */
+/** Seven games your stream chat plays by typing: one question, and whoever gets it wins the giveaway. */
 final class ChatGames {
     static final String[] NAMES = {"Draw & Guess", "Minecraft Quiz", "Word Scramble", "Guess the Number",
             "Hangman", "Quick Maths", "Type Race"};
@@ -71,14 +69,13 @@ final class ChatGames {
 
     static int game = -1;
     static String prompt = "", answer = "", note = "", winner = "";
-    static final Map<String, Integer> scores = new LinkedHashMap<>();
     static final Set<Character> tried = new HashSet<>();
     static final List<int[]> strokes = new ArrayList<>(); // x0, y0, x1, y1 out of 1000, colour
     static long endsAt;
     static boolean waiting; // draw and guess: the clock starts with the first line
     static int wrong;
     private static String[] accepted = {};
-    private static int low = 1, high = 1000;
+    static int low = 1, high = 1000;
     private static final Random RANDOM = new Random();
 
     static boolean over() {
@@ -168,6 +165,7 @@ final class ChatGames {
     static void chat(String user, String text) {
         if (game < 0 || waiting || over()) return;
         String said = text.trim().toLowerCase(Locale.ROOT);
+        if (said.matches("[(\\[<].*[)\\]>]")) said = said.substring(1, said.length() - 1).trim(); // "!(answer)"
         if (said.isEmpty()) return;
         if (game == 3) {
             if (!said.matches("\\d{1,4}")) return;
@@ -186,23 +184,21 @@ final class ChatGames {
                 return;
             }
             note = user + " found " + Character.toUpperCase(letter) + "!";
-            scores.merge(user, 1, Integer::sum);
-            if (answer.chars().allMatch(c -> c == ' ' || tried.contains((char) c))) winner = user;
+            if (answer.chars().allMatch(c -> c == ' ' || tried.contains((char) c))) win(user);
             return;
         }
         for (String right : accepted) {
             if (said.equals(right)) {
-                winner = user;
-                scores.merge(user, 3, Integer::sum);
+                win(user);
                 return;
             }
         }
     }
 
-    /** The best five players, highest first. */
-    static List<Map.Entry<String, Integer>> top() {
-        List<Map.Entry<String, Integer>> all = new ArrayList<>(scores.entrySet());
-        all.sort((a, b) -> b.getValue() - a.getValue());
-        return all.subList(0, Math.min(5, all.size()));
+    /** Somebody in the giveaway got it: that is the draw, and the prize is theirs. */
+    private static void win(String user) {
+        winner = user;
+        Giveaway.close();
+        Giveaway.reveal(user);
     }
 }

@@ -19,10 +19,11 @@ final class Crowd {
      * a huge number for the winner. mode: 0 runs about, 1 stays nearly put (rafts), 2 drifts (balloons).
      */
     static void make(long seed, int n, double seconds, double[] deaths, int mode, boolean closing,
-                     double minZ, double maxZ) {
+                     double minZ, double maxZ,
+                     double half, double[][] cover) {
         // a number that changes whenever the round does, cheap enough to check every frame
         long key = seed * 31 + n;
-        key = key * 31 + Double.doubleToLongBits(seconds) + mode * 7 + (closing ? 13 : 0) + (long) minZ;
+        key = key * 31 + Double.doubleToLongBits(seconds) + mode * 7 + (closing ? 13 : 0) + (long) minZ + (long) half * 101 + cover.length;
         for (int i = 0; i < n; i++) key = key * 31 + (long) (deaths[i] * 10);
         if (key == made && xs != null && xs.length == n) return;
         made = key;
@@ -34,23 +35,24 @@ final class Crowd {
         legs = new float[n][steps];
         Random random = new Random(seed * 31 + mode);
         double midZ = (minZ + maxZ) / 2, deep = (maxZ - minZ) / 2;
-        double room = Math.max(10, Math.min(34, Math.sqrt(300 * 2 * deep / Math.max(1, n)) * 0.8));
+        double room = Math.max(10, Math.min(34, Math.sqrt(2 * half * 2 * deep / Math.max(1, n)) * 0.8));
         double[] x = new double[n], z = new double[n], vx = new double[n], vz = new double[n], yaw = new double[n];
         double[] tx = new double[n], tz = new double[n], wait = new double[n], air = new double[n], walked = new double[n];
         double[] pace = new double[n], sharp = new double[n], bouncy = new double[n], late = new double[n];
         for (int i = 0; i < n; i++) { // scattered, but not on top of each other
             for (int go = 0; go < 30; go++) {
-                x[i] = (random.nextDouble() * 2 - 1) * 148;
+                x[i] = (random.nextDouble() * 2 - 1) * (half - 4);
                 z[i] = midZ + (random.nextDouble() * 2 - 1) * deep;
                 boolean clear = true;
                 for (int j = 0; j < i; j++) clear &= Math.hypot(x[i] - x[j], z[i] - z[j]) > room;
+                for (double[] c : cover) clear &= Math.hypot(x[i] - c[0], z[i] - c[1]) > c[2] + 8;
                 if (clear) break;
             }
             tx[i] = x[i];
             tz[i] = z[i];
             yaw[i] = (random.nextDouble() - 0.5) * 2.6;
-            wait[i] = random.nextDouble() * 1.8;
-            pace[i] = 16 + random.nextDouble() * 24;
+            wait[i] = random.nextDouble() * 0.9;
+            pace[i] = 38 + random.nextDouble() * 34;
             sharp[i] = 3 + random.nextDouble() * 5;
             bouncy[i] = random.nextDouble();
             late[i] = random.nextDouble();
@@ -68,7 +70,7 @@ final class Crowd {
                 double far = Math.hypot(tx[i] - x[i], tz[i] - z[i]);
                 if (wait[i] <= 0 && (far < 6 || random.nextDouble() < 0.02)) {
                     if (random.nextDouble() < 0.4) { // stand a moment and look around
-                        wait[i] = 0.3 + random.nextDouble() * 2.2;
+                        wait[i] = 0.2 + random.nextDouble() * 1.1;
                         tx[i] = x[i];
                         tz[i] = z[i];
                     } else if (random.nextDouble() < 0.08 && n > 1) { // go over to somebody
@@ -76,12 +78,12 @@ final class Crowd {
                         tx[i] = x[j] + random.nextDouble() * 20 - 10;
                         tz[i] = z[j] + random.nextDouble() * 20 - 10;
                     } else {
-                        double reach = random.nextDouble() < 0.2 ? 170 : 65;
+                        double reach = random.nextDouble() < 0.25 ? half * 1.3 : half * 0.55;
                         tx[i] = x[i] + (random.nextDouble() * 2 - 1) * reach;
                         tz[i] = z[i] + (random.nextDouble() * 2 - 1) * reach * 0.6;
                     }
                 }
-                tx[i] = Math.max(-150, Math.min(150, tx[i]));
+                tx[i] = Math.max(2 - half, Math.min(half - 2, tx[i]));
                 tz[i] = Math.max(minZ, Math.min(maxZ, tz[i]));
                 far = Math.hypot(tx[i] - x[i], tz[i] - z[i]);
                 if (far > 4) {
@@ -110,6 +112,13 @@ final class Crowd {
                     wantX += dx / gap * push;
                     wantZ += dz / gap * push;
                 }
+                for (double[] c : cover) { // steer round things in the way
+                    double dx = x[i] - c[0], dz = z[i] - c[1], gap = Math.max(0.01, Math.hypot(dx, dz)), near = c[2] + 12;
+                    if (gap >= near) continue;
+                    double push = (near - gap) / near * 160;
+                    wantX += dx / gap * push;
+                    wantZ += dz / gap * push;
+                }
                 double quick = mode == 1 ? 0.08 : mode == 2 ? 0.25 : 1;
                 double turn = Math.min(1, sharp[i] * STEP); // no instant changes of direction
                 vx[i] += (wantX * hurry * quick - vx[i]) * turn;
@@ -122,8 +131,14 @@ final class Crowd {
                     vz[i] += dz / gap * (42 - gap) * 2.4 * quick;
                     if (air[i] <= 0 && mode == 0) air[i] = 0.45;
                 }
-                x[i] = Math.max(-152 * close, Math.min(152 * close, x[i] + vx[i] * STEP));
+                x[i] = Math.max(-half * close, Math.min(half * close, x[i] + vx[i] * STEP));
                 z[i] = Math.max(midZ - deep * close, Math.min(midZ + deep * close, z[i] + vz[i] * STEP));
+                for (double[] c : cover) { // and never through them
+                    double dx = x[i] - c[0], dz = z[i] - c[1], gap = Math.max(0.01, Math.hypot(dx, dz));
+                    if (gap >= c[2] + 3) continue;
+                    x[i] = c[0] + dx / gap * (c[2] + 3);
+                    z[i] = c[1] + dz / gap * (c[2] + 3);
+                }
                 double speed = Math.hypot(vx[i], vz[i]);
                 walked[i] += speed * STEP;
                 double face = yaw[i];
@@ -145,7 +160,7 @@ final class Crowd {
                 yaws[i][t] = (float) yaw[i];
                 ups[i][t] = (float) Math.max(0, up);
                 // legs go with the ground covered, so nobody moonwalks or runs on the spot
-                legs[i][t] = (float) (Math.sin(walked[i] * 0.32) * Math.min(1, speed / 22) * 0.9);
+                legs[i][t] = (float) (Math.sin(walked[i] * 0.22) * Math.min(1, speed / 36) * 0.9);
             }
         }
     }

@@ -39,6 +39,24 @@ final class Scene3D {
             return new Pose(r);
         }
 
+        /** The same pose slid across the floor, in the world's own directions. */
+        Pose shifted(double x, double z) {
+            double[] r = m.clone();
+            r[3] += x;
+            r[11] += z;
+            return new Pose(r);
+        }
+
+        /** Spread out across the floor from the middle of the world, heights untouched. */
+        Pose stretched(double x, double z) {
+            double[] r = m.clone();
+            for (int k = 0; k < 4; k++) {
+                r[k] *= x;
+                r[8 + k] *= z;
+            }
+            return new Pose(r);
+        }
+
         Pose move(double x, double y, double z) {
             return then(new double[]{1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z});
         }
@@ -228,8 +246,24 @@ final class Scene3D {
         return color & 0xFF000000 | r << 16 | gr << 8 | b;
     }
 
+    // While a bigger arena is being built: floors, walls and stands grow with it, and small things keep their
+    // size and move out to the new edges. Both are 1 the rest of the time.
+    double spreadX = 1, spreadZ = 1;
+
+    private Pose spread(Pose p, double x0, double y0, double z0, double x1, double y1, double z1) {
+        if (spreadX == 1 && spreadZ == 1) return p;
+        double[] a = p.at(x0, y0, z0), b = p.at(x1, y1, z1);
+        if (Math.max(Math.abs(b[0] - a[0]), Math.abs(b[2] - a[2])) >= 70) return p.stretched(spreadX, spreadZ);
+        double[] c = p.at((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+        return p.shifted(c[0] * (spreadX - 1), c[2] * (spreadZ - 1));
+    }
+
     /** Draws a block straight away, from (x0,y0,z0) to (x1,y1,z1) inside the pose. */
     void blockNow(Pose p, double x0, double y0, double z0, double x1, double y1, double z1, int color) {
+        solidNow(spread(p, x0, y0, z0, x1, y1, z1), x0, y0, z0, x1, y1, z1, color);
+    }
+
+    private void solidNow(Pose p, double x0, double y0, double z0, double x1, double y1, double z1, int color) {
         // front, right side, left side, back, top, bottom
         face(p.at(x0, y1, z1), p.at(x1, y1, z1), p.at(x0, y0, z1), color, null, 0, 0, 0, 0);
         face(p.at(x0, y1, z0), p.at(x0, y1, z1), p.at(x0, y0, z0), color, null, 0, 0, 0, 0);
@@ -246,8 +280,9 @@ final class Scene3D {
 
     /** A block that is sorted with everything else, nearest drawn last. */
     void block(Pose p, double x0, double y0, double z0, double x1, double y1, double z1, int color) {
-        items.add(new Item(depth(p, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
-                () -> blockNow(p, x0, y0, z0, x1, y1, z1, color)));
+        Pose at = spread(p, x0, y0, z0, x1, y1, z1);
+        items.add(new Item(depth(at, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
+                () -> solidNow(at, x0, y0, z0, x1, y1, z1, color)));
     }
 
     /** A block centred on a point. */
@@ -286,20 +321,30 @@ final class Scene3D {
 
     boolean game; // set for the minigames: real or stand-in skins, and a name over every head
     boolean named = true; // off while drawing bodies and the boss
-    boolean fineNames; // small tags for a crowd seen from above
+    // how much the game's picture is being stretched to fill the screen, and where that picture is
+    static float stretch = 1;
+    static int stageLeft = -10_000, stageTop = -10_000, stageRight = 10_000, stageBottom = 10_000;
     private final java.util.Map<String, double[]> heads = new java.util.LinkedHashMap<>();
-    private static final java.util.Map<String, Double> LIFTS = new java.util.HashMap<>();
+    // where each tag sat last frame, as a step across and up from its owner's head
+    private static final java.util.Map<String, double[]> PLACED = new java.util.HashMap<>();
+    static int crowdedTags; // tags that found no clear space in the last picture; only read by tests
 
-    /** Every name, the same size, just above its owner's head; crowded ones stack up instead of overlapping. */
+    /**
+     * Every name, small and the same size, just above its owner's head. It is sized in real screen pixels, so
+     * stretching the picture doesn't stretch it. Names that would land on each other step up or sideways, with
+     * a thin line back to their owner, and none is ever left out.
+     */
     void names() {
         Minecraft mc = Minecraft.getInstance();
         Font font = mc.font;
         java.util.Map<String, Label> asked = new java.util.LinkedHashMap<>();
         for (Label l : labels) asked.put(l.text, l);
         List<Label> all = new ArrayList<>();
+        List<double[]> bodies = new ArrayList<>(); // heads, which tags try not to cover
         for (java.util.Map.Entry<String, double[]> head : heads.entrySet()) {
             Label l = asked.remove(head.getKey());
             double[] at = head.getValue();
+            bodies.add(new double[]{at[0] - 4 * at[2], at[1], at[0] + 4 * at[2], at[1] + 9 * at[2]});
             if (l == null) all.add(new Label(head.getKey(), at, 0xFFFFFFFF, false, 0));
             else { // a winner's name sits above their crown
                 double lift = l.color == 0xFFFFD700 ? 9 * at[2] : 0;
@@ -308,67 +353,106 @@ final class Scene3D {
         }
         all.addAll(asked.values()); // signs that aren't over anybody, such as heights
         labels.clear();
+        heads.clear();
+        if (all.isEmpty()) return;
 
         double gui = mc.getWindow().getGuiScale();
-        double want = heads.size() <= 14 ? 0.8 : heads.size() <= 30 ? 0.67 : 0.55;
-        float scale = fineNames ? heads.size() <= 10 ? 0.65F : 0.5F
-                : (float) Math.min(1, Math.max(2, Math.round(want * gui)) / gui); // whole pixels, so it's sharp
-        // those that matter most choose their place first, then whoever was showing already, so none flicker
+        int dots = Math.max(1, (int) Math.round(g.guiHeight() * gui / 600)); // screen pixels per font pixel
+        float scale = (float) (dots / (gui * stretch));
+        // those that matter most choose first, then the nearest the front, in an order that doesn't flicker
         all.sort(Comparator.<Label>comparingInt(l -> l.color == 0xFFFFD700 || l.rank > 0 ? 0 : l.warn ? 1 : 2)
-                .thenComparingInt(l -> LIFTS.containsKey(l.text) ? 0 : 1).thenComparing(l -> l.text));
+                .thenComparing(l -> l.text));
         List<double[]> taken = new ArrayList<>();
         java.util.Set<String> shown = new java.util.HashSet<>();
+        crowdedTags = 0;
+        double tall = 10 * scale, step = tall + scale * 0.5;
         for (Label l : all) {
             int half = font.width(l.text) / 2;
-            int from = -half - 2 - (l.rank > 0 ? 11 : l.warn ? 17 : 0), to = half + 3;
-            double tall = 11 * scale;
-            int row = -1;
-            for (int k = 0; k < (fineNames ? 2 : 4) && row < 0; k++) {
-                double top = l.at[1] - 1 - tall * (k + 1);
-                double x0 = l.at[0] + from * scale, x1 = l.at[0] + to * scale;
-                boolean free = true;
-                for (double[] t : taken) free &= x1 <= t[0] || x0 >= t[2] || top + tall <= t[1] + 0.5 || top >= t[3] - 0.5;
-                if (free) {
-                    row = k;
-                    taken.add(new double[]{x0, top, x1, top + tall});
+            int from = -half - 1 - (l.rank > 0 ? 11 : l.warn ? 17 : 0), to = half + 2;
+            double ax = l.at[0], ay = l.at[1];
+            if (ax < stageLeft - 20 || ax > stageRight + 20 || ay > stageBottom + 20) continue; // off the picture
+            double wide = (to - from) * scale;
+            double[] before = PLACED.get(l.text);
+            double[] best = null;
+            double bestCost = Double.MAX_VALUE;
+            for (int row = -1; row < 18; row++) { // -1 is "where it was last time"
+                if (row >= 0 && row * step >= bestCost) break; // nothing higher up can be better
+                for (int side = 0; side < (row < 0 ? 1 : 7); side++) {
+                    double dx, up;
+                    if (row < 0) {
+                        if (before == null) continue;
+                        dx = before[0];
+                        up = before[1];
+                    } else {
+                        dx = (side == 0 ? 0 : (side % 2 == 1 ? 1 : -1) * ((side + 1) / 2) * wide * 0.36);
+                        up = row * step;
+                    }
+                    double x0 = ax + dx + from * scale, x1 = x0 + wide;
+                    double push = Math.max(0, stageLeft + 1 - x0) - Math.max(0, x1 - stageRight + 1);
+                    x0 += push;
+                    x1 += push;
+                    double top = Math.max(stageTop + 1, ay - tall - up), bottom = top + tall;
+                    double covered = 0;
+                    for (double[] t : taken) {
+                        double ox = Math.min(x1, t[2]) - Math.max(x0, t[0]), oy = Math.min(bottom, t[3]) - Math.max(top, t[1]);
+                        if (ox > 0.01 && oy > 0.01) covered += ox * oy;
+                    }
+                    double cost = up + Math.abs(dx) * 0.8 + covered * 1000 + (row < 0 ? -step * 0.6 : 0);
+                    if (cost >= bestCost) continue;
+                    for (double[] b : bodies) {
+                        double ox = Math.min(x1, b[2]) - Math.max(x0, b[0]), oy = Math.min(bottom, b[3]) - Math.max(top, b[1]);
+                        if (ox > 0.01 && oy > 0.01) cost += step * 0.4;
+                    }
+                    if (cost < bestCost) {
+                        bestCost = cost;
+                        best = new double[]{dx + push, ay - tall - top, x0, top, x1, bottom, covered};
+                    }
                 }
             }
-            if (row < 0) continue; // no room this frame; it comes back as soon as they move apart
+            if (best[6] > scale * scale) crowdedTags++;
+            taken.add(new double[]{best[2], best[3], best[4], best[5]});
             shown.add(l.text);
-            double lift = LIFTS.getOrDefault(l.text, (double) row);
-            lift += (row - lift) * 0.6;
-            LIFTS.put(l.text, lift);
-            float px = (float) (Math.round(l.at[0] * gui) / gui);
-            float py = (float) (Math.round((l.at[1] - 1 - tall * (lift + 1)) * gui) / gui);
+            PLACED.put(l.text, new double[]{best[0], best[1]});
+            double dx = best[0], up = best[1];
+            float px = (float) (Math.round((ax + dx) * gui * stretch) / (gui * stretch));
+            float py = (float) (Math.round((ay - tall - up) * gui * stretch) / (gui * stretch));
+            if (up > step * 0.8 || Math.abs(dx) > wide * 0.3) line(ax + dx * 0.4, py + tall, ax, ay, scale);
             g.pose().pushMatrix();
-            g.pose().translate(px, py + 2 * scale);
+            g.pose().translate(px, py + scale);
             g.pose().scale(scale, scale);
-            int back = l.rank == 1 ? 0xF0FFCE28 : 0x80000000; // a see-through black box behind the name
-            g.fill(-half - 2 - (l.rank > 0 ? 11 : 0), -2, half + 3, 9, back);
+            int back = l.rank == 1 ? 0xF0FFCE28 : 0x66000000; // a faint box behind the name
+            g.fill(-half - 1 - (l.rank > 0 ? 11 : 0), -1, half + 2, 9, back);
             if (l.rank > 0) {
                 int badge = l.rank == 1 ? 0xFF3A2A00 : l.rank == 2 ? 0xFFD8DCE8 : 0xFFE09050;
-                g.fill(-half - 12, -1, -half - 3, 8, badge);
-                g.drawString(font, String.valueOf(l.rank), -half - 10, 0, l.rank == 1 ? 0xFFFFE27A : 0xFF17181C, false);
-            }
-            if (l.rank == 1) { // the crown
-                for (int k = -1; k <= 1; k++) g.fill(k * 6 - 2, -13 + Math.abs(k) * 2, k * 6 + 2, -8, 0xFFFFCE28);
-                g.fill(-8, -9, 8, -5, 0xFFFFCE28);
+                g.fill(-half - 11, 0, -half - 2, 9, badge);
+                g.drawString(font, String.valueOf(l.rank), -half - 9, 1, l.rank == 1 ? 0xFFFFE27A : 0xFF17181C, false);
             }
             g.drawString(font, l.text, -half, 0, l.rank == 1 ? 0xFF1A1400 : l.color, false);
             if (l.warn) {
-                int mid = -half - 10;
-                for (int r = 0; r < 11; r++) { // dark rim, then the yellow triangle
-                    int wide = r * 2 / 3 + 1;
-                    g.fill(mid - wide - 1, r - 2, mid + wide + 1, r - 1, 0xFF1A1400);
-                    if (r > 1 && r < 10) g.fill(mid - wide + 1, r - 2, mid + wide - 1, r - 1, 0xFFFFD400);
+                int mid = -half - 9;
+                for (int r = 0; r < 9; r++) { // dark rim, then the yellow triangle
+                    int w = r * 2 / 3 + 1;
+                    g.fill(mid - w - 1, r - 1, mid + w + 1, r, 0xFF1A1400);
+                    if (r > 1 && r < 8) g.fill(mid - w + 1, r - 1, mid + w - 1, r, 0xFFFFD400);
                 }
-                g.fill(mid - 1, 1, mid + 1, 5, 0xFF1A1400);
-                g.fill(mid - 1, 6, mid + 1, 7, 0xFF1A1400);
+                g.fill(mid - 1, 2, mid + 1, 4, 0xFF1A1400);
+                g.fill(mid - 1, 5, mid + 1, 6, 0xFF1A1400);
             }
             g.pose().popMatrix();
         }
-        LIFTS.keySet().retainAll(shown);
-        heads.clear();
+        PLACED.keySet().retainAll(shown);
+    }
+
+    /** A faint thread from a tag that has had to move, back to whose it is. */
+    private void line(double x0, double y0, double x1, double y1, float thick) {
+        double length = Math.hypot(x1 - x0, y1 - y0);
+        if (length < thick) return;
+        g.pose().pushMatrix();
+        g.pose().translate((float) x0, (float) y0);
+        g.pose().rotate((float) Math.atan2(y1 - y0, x1 - x0));
+        g.pose().scale((float) length, thick * 0.6F);
+        g.fill(0, 0, 1, 1, 0x70FFFFFF);
+        g.pose().popMatrix();
     }
 
     /** One flat piece of something worn, sorted in with the player wearing it. */
@@ -638,6 +722,9 @@ final class Scene3D {
 
     /** A flat circle lying on the ground at height y, drawn straight away. */
     void discNow(double x, double y, double z, double radius, int color) {
+        x *= spreadX;
+        z *= spreadZ;
+        if (radius >= 40) radius *= spreadX;
         double[] c = project(x, y, z), r = project(x + radius, y, z), d = project(x, y, z + radius);
         double ux = (r[0] - c[0]) / 48, uy = (r[1] - c[1]) / 48, vx = (d[0] - c[0]) / 48, vy = (d[1] - c[1]) / 48;
         if (ux * vy - uy * vx <= 0.0001) return;
@@ -670,7 +757,7 @@ final class Scene3D {
 
     /** A shaded ball, sorted with the blocks. */
     void ball(double x, double y, double z, double radius, int color) {
-        double[] at = project(x, y, z);
+        double[] at = project(x * spreadX, y, z * spreadZ);
         double r = radius * zoom;
         items.add(new Item(at[2], () -> {
             g.pose().pushMatrix();
@@ -687,7 +774,7 @@ final class Scene3D {
 
     /** A rounded clump of leaves: dark underneath, lit from above, with a ragged edge. */
     void foliage(double x, double y, double z, double radius, int color) {
-        double[] at = project(x, y, z);
+        double[] at = project(x * spreadX, y, z * spreadZ);
         double r = radius * zoom;
         double away = haze == 0 ? 0 : Math.max(0, Math.min(0.5, (-at[2] - 110) / 420));
         int base = away > 0 ? mixed(color, haze, away) : color;

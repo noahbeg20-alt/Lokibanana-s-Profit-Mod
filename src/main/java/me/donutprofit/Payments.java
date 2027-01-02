@@ -133,8 +133,10 @@ final class Payments {
 
         double amount, tax = 0;
         String name;
+        double step = 0; // how much a rounded figure such as $1B can be short
         Matcher m = first(GOT, text);
         if (m != null) {
+            step = step(m.group("amount"), m.group("unit"));
             name = m.group("name");
             amount = value(m.group("amount"), m.group("unit"));
         } else if ((m = AWAY.matcher(text)).find()) {
@@ -171,6 +173,22 @@ final class Payments {
         lastAt = now;
         lastBar = actionBar;
         record(name, amount, tax);
+        if (step > 0) Exact.rounded(name, step);
+    }
+
+    /** "1B" may stand for anything up to 2B, "1.1B" up to 1.2B; a figure written out in full is exact. */
+    private static double step(String number, String unit) {
+        if (unit.isEmpty()) return 0;
+        int dot = number.indexOf('.');
+        return value("1", unit) / Math.pow(10, dot < 0 ? 0 : number.length() - dot - 1);
+    }
+
+    /** Money a rounded message left out, found from your exact balance. */
+    void adjust(String name, double amount) {
+        recent.addLast("added " + Ui.signed(amount) + " that a $ message rounded off");
+        if (recent.size() > 8) recent.removeFirst();
+        save(name, amount, 0);
+        DonutProfit.paymentMoved(amount);
     }
 
     /** For /profit debug: what came in with a $ in it, and what was made of it. */

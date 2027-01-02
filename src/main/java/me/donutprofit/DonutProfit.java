@@ -154,6 +154,7 @@ public class DonutProfit implements ClientModInitializer {
                 mc.setScreen(new MenuScreen(history(mc)));
             }
             track(mc);
+            Exact.tick(mc);
             Nature.tick(mc);
             EndSky.load();
             Giveaway.tick();
@@ -230,6 +231,7 @@ public class DonutProfit implements ClientModInitializer {
                                     "On DonutSMP: " + (onDonut(c.getSource().getClient()) ? "yes" : "NO")));
                             c.getSource().sendFeedback(Component.literal("Sidebar Lines: " + lines.size()));
                             lines.forEach(l -> c.getSource().sendFeedback(Component.literal("[" + l + "]")));
+                            c.getSource().sendFeedback(Component.literal("Exact Balance Check: " + Exact.status()));
                             c.getSource().sendFeedback(Component.literal("Recent Money Messages:"));
                             payments(c.getSource().getClient()).recent.forEach(
                                     l -> c.getSource().sendFeedback(Component.literal("{" + l + "}")));
@@ -407,11 +409,14 @@ public class DonutProfit implements ClientModInitializer {
         glow(g, w, h, 13, (int) (215 * breathe) << 24 | light); // tight and bright
         Ui.round(g, 0, 0, w, h, 0xB0101214);
         Ui.outline(g, 0, 0, w, h, 0xC0000000 | light);
-        for (int i = 0; i < 15; i++) { // falling lines
+        for (int i = 0; i < 17; i++) { // falling lines: near ones long and bright, far ones short and faint
+            int near = (i * 7 + 3) % 5; // 0 furthest, 4 closest
+            int length = 3 + near * 3 + i % 2;
+            int shade = 0x22 + near * 0x24;
             int rx = 3 + (i * 47 + 5) % (w - 6);
-            int ry = (int) ((time / (5 + i % 4 * 2) + i * 29L) % (h + 8)) - 6;
-            int from = Math.max(2, ry), to = Math.min(h - 2, ry + 5);
-            if (to > from) g.fill(rx, from, rx + 1, to, 0x80FFFFFF);
+            int ry = (int) ((time / (13 - near * 2) + i * 29L) % (h + length + 6)) - length;
+            int from = Math.max(2, ry), to = Math.min(h - 2, ry + length);
+            if (to > from) g.fillGradient(rx, from, rx + 1, to, (shade / 5) << 24 | 0xFFFFFF, shade << 24 | 0xFFFFFF);
         }
         g.enableScissor(1, 1, w - 1, h - 1); // the words leave inside the box, not over the top of it
         g.pose().pushMatrix();

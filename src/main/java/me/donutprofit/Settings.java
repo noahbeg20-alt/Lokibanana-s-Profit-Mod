@@ -17,13 +17,18 @@ final class Settings {
     static boolean gameMusic = true;
     static int crosshair = 0, crosshairColor = 0, crosshairSize = 2; // 0: the game's own
     static final boolean[] extraHud = new boolean[11];
-    static int crystalLook, pvpLook, cape, wings, headwear; // 0 for none
+    static int crystalLook, pvpLook, cape, headwear; // 0 for none
     static boolean catTail;
     static String boostBefore = ""; // your video settings from before the FPS boost
     static int emoteVolume = 70; // the songs your emotes play
     static double payGuard = 10_000_000; // ask again before paying this much or more, 0 is off
     static int giveawaySeconds = 300, gameLength = 0; // 0: each game has its own
     static int sky = -1, weather = -1; // -1: leave the game as it is
+    static boolean aurora; // the aurora overhead
+    static int clouds = -1; // a painted cloud sky overhead, as its number in EndSky
+    static boolean lyricFar; // lyrics hanging out in the distance
+    static String emoteStars = ""; // favourite emotes, as ",3,17,"
+    static boolean weatherSky = true; // each weather brings its own clouds
     static String twitch = "", youtube = "", command = "!loki";
     static boolean tiktok; // connect to TikFinity by itself
     static int giveawayStyle = 0, giveawayCorner = 1, giveawayColor = 0;
@@ -101,11 +106,17 @@ final class Settings {
             menuScale = Math.clamp(Integer.parseInt(p.getProperty("menuScale", "100")), 40, 150);
             popupClear = Boolean.parseBoolean(p.getProperty("popupClear", "false"));
             popupFrom = Math.max(0, Double.parseDouble(p.getProperty("popupFrom", "0")));
-            popupStyle = Math.floorMod(Integer.parseInt(p.getProperty("popupStyle", "4")), 9);
+            popupStyle = Math.floorMod(Integer.parseInt(p.getProperty("popupStyle", "4")), 10);
             popupAnim = Math.floorMod(Integer.parseInt(p.getProperty("popupAnim", "0")), 3);
             popupSeconds = Math.clamp(Integer.parseInt(p.getProperty("popupSeconds", "3")), 1, 86400);
             sky = Math.clamp(Integer.parseInt(p.getProperty("sky", "-1")), -1, 27);
-            weather = Math.clamp(Integer.parseInt(p.getProperty("weather", "-1")), -1, Nature.WEATHERS.length - 1);
+            weather = Integer.parseInt(p.getProperty("weather", "-1"));
+            if (!Nature.shown(weather)) weather = -1; // one that has since been taken out
+            aurora = Boolean.parseBoolean(p.getProperty("aurora", "false"));
+            clouds = Math.clamp(Integer.parseInt(p.getProperty("clouds", "-1")), -1, 10);
+            lyricFar = Boolean.parseBoolean(p.getProperty("lyricFar", "false"));
+            weatherSky = Boolean.parseBoolean(p.getProperty("weatherSky", "true"));
+            emoteStars = p.getProperty("emoteStars", "");
             twitch = p.getProperty("twitch", "");
             youtube = p.getProperty("youtube", "");
             tiktok = Boolean.parseBoolean(p.getProperty("tiktok", "false"));
@@ -136,7 +147,7 @@ final class Settings {
             blood = Boolean.parseBoolean(p.getProperty("blood", "true"));
             character = Math.floorMod(Integer.parseInt(p.getProperty("character", "0")), Skins.NAMES.length);
             wearing = Boolean.parseBoolean(p.getProperty("wearing", "false"));
-            endSky = Math.clamp(Integer.parseInt(p.getProperty("endSky", "-1")), -1, 7);
+            endSky = Math.clamp(Integer.parseInt(p.getProperty("endSky", "-1")), -1, 10);
             nameColorOn = Boolean.parseBoolean(p.getProperty("nameColorOn", "false"));
             nameColor = Integer.parseInt(p.getProperty("nameColor", String.valueOf(0x5599FF))) & 0xFFFFFF;
             sentColorOn = Boolean.parseBoolean(p.getProperty("sentColorOn", "false"));
@@ -193,7 +204,6 @@ final class Settings {
             cape = Math.clamp(Integer.parseInt(p.getProperty("cape", "0")), 0, 16);
             headwear = Math.clamp(Integer.parseInt(p.getProperty("headwear", "0")), 0, 12);
             catTail = Boolean.parseBoolean(p.getProperty("catTail", "false"));
-            wings = Math.clamp(Integer.parseInt(p.getProperty("wings", "0")), 0, 12);
             String more = p.getProperty("extraHud", "");
             for (int i = 0; i < extraHud.length; i++) extraHud[i] = i < more.length() && more.charAt(i) == '1';
             for (int i = 0; i < 15; i++) {
@@ -217,6 +227,11 @@ final class Settings {
             p.setProperty("popupStyle", String.valueOf(popupStyle));
             p.setProperty("popupAnim", String.valueOf(popupAnim));
             p.setProperty("popupSeconds", String.valueOf(popupSeconds));
+            p.setProperty("aurora", String.valueOf(aurora));
+            p.setProperty("clouds", String.valueOf(clouds));
+            p.setProperty("lyricFar", String.valueOf(lyricFar));
+            p.setProperty("weatherSky", String.valueOf(weatherSky));
+            p.setProperty("emoteStars", emoteStars);
             p.setProperty("popupClear", String.valueOf(popupClear));
             p.setProperty("posX", String.valueOf(posX));
             p.setProperty("posY", String.valueOf(posY));
@@ -241,7 +256,6 @@ final class Settings {
             p.setProperty("crystalLook", String.valueOf(crystalLook));
             p.setProperty("pvpLook", String.valueOf(pvpLook));
             p.setProperty("cape", String.valueOf(cape));
-            p.setProperty("wings", String.valueOf(wings));
             p.setProperty("headwear", String.valueOf(headwear));
             p.setProperty("catTail", String.valueOf(catTail));
             StringBuilder more = new StringBuilder();

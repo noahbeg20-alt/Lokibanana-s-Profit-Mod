@@ -314,6 +314,12 @@ final class Lyrics {
             int page = i;
             m.button(g, x + i * (quarter + 4), y, quarter, PAGES[i], sub == i, () -> sub = page);
         }
+        m.button(g, x, bottom - 14, w, "Lyrics In The Distance: " + (Settings.lyricFar ? "On" : "Off"),
+                Settings.lyricFar, () -> {
+                    Settings.lyricFar = !Settings.lyricFar;
+                    Settings.save();
+                });
+        bottom -= 18;
         if (sub == 0) {
             player(m, g, font, x, y + 18, w, bottom);
             return;
@@ -590,6 +596,10 @@ final class Lyrics {
         // nothing on screen while the song is paused
         if (!Settings.music || !Settings.lyricsHud || now.isEmpty() || Music.title.isEmpty() || !Music.playing) return;
         long time = at();
+        if (Settings.lyricFar) {
+            LyricFar.draw(g, font, now, time);
+            return;
+        }
         int i = Music.current(now, time);
         // the box and the lines around only make sense when a whole line sits in one place
         if (Settings.lyricMode == LyricWords.LINE && Settings.lyricArea == LyricWords.MY_SPOT) {

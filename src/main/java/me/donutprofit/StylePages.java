@@ -1,5 +1,7 @@
 package me.donutprofit;
 
+import net.minecraft.resources.Identifier;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -11,11 +13,11 @@ import java.util.Random;
 
 /** The pages under the Style tab. */
 final class StylePages {
-    static final String[] TABS = {"Looks", "Theme", "Sky", "Chat", "Effects", "Edit HUD", "Screens"};
-    static final String[] THEMES = {"Purple", "Blue", "Red", "Green", "Gold", "Pink",
+    static final String[] TABS = {"Looks", "Theme", "Sky", "Chat", "Effects", "Edit HUD"};
+    static final String[] THEMES = {"Coral Red", "Blue", "Red", "Green", "Gold", "Pink",
             "Cyan", "Orange", "Lime", "Teal", "Sky", "Indigo", "Magenta", "Rose", "Crimson", "Navy", "Mint", "Violet",
             "Coral", "Amber", "Brown", "Slate", "Black", "Rainbow"};
-    private static final int[] THEME_COLORS = {0x8B5CF6, 0x3B82F6, 0xEF4444, 0x10B981,
+    private static final int[] THEME_COLORS = {0xF2584B, 0x3B82F6, 0xEF4444, 0x10B981,
             0xD9A406, 0xEC4899, 0x06B6D4, 0xF97316,
             0x65A30D, 0x0D9488, 0x0EA5E9, 0x4F46E5, 0xC026D3, 0xF43F5E, 0x9F1239, 0x1E3A8A, 0x2BB98A, 0xA78BFA,
             0xFB7185, 0xF59E0B, 0x8B5A2B, 0x64748B, 0x17171F, 0x8B5CF6};
@@ -26,11 +28,21 @@ final class StylePages {
     // sky, weather (-1 for none), theme
     private static final String[] LOOKS = {"Galaxy Night", "Cherry Blossom", "Blood Night", "Winter",
             "Neon City", "Deep Dive", "Golden Day", "Matrix"};
-    private static final int[][] LOOK_PARTS = {{0, -1, 0}, {16, 4, 5}, {2, -1, 2}, {13, 2, 6},
-            {22, -1, 5}, {27, 6, 1}, {10, -1, 4}, {15, -1, 3}};
+    private static final int[][] LOOK_PARTS = {{0, -1, 0}, {16, -1, 5}, {2, -1, 2}, {13, 2, 6},
+            {22, -1, 5}, {27, -1, 1}, {10, -1, 4}, {15, -1, 3}};
 
     private static boolean weatherSide;
     private static boolean endSide; // the Sky page shows skies or weather
+    private static int picked = -1; // the weather in the big picture
+
+    static void show(boolean weather) {
+        weatherSide = weather;
+        endSide = false;
+    }
+
+    static boolean onWeather() {
+        return weatherSide;
+    }
 
     static void theme() {
         int rgb = THEME_COLORS[Settings.theme];
@@ -51,7 +63,6 @@ final class StylePages {
                 else sky(m, g, x, y, w);
             }
             case 4 -> screen(m, g, x, y, w);
-            case 6 -> screens(m, g, x, y, w);
             default -> editHud(m, g, x, y, w);
         }
     }
@@ -97,7 +108,34 @@ final class StylePages {
         }
     }
 
+    private static final String[] REAL = {"Cloudy Day", "Rainbow Day", "Golden Storm", "Aurora"};
+    private static final int[] REAL_SKY = {EndSky.CLOUDY, EndSky.RAINBOW, EndSky.GOLDEN, EndSky.AURORA};
+
+    /** The painted skies, each shown as a piece of itself. Click again to switch it off. */
+    private static void realSkies(MenuScreen m, GuiGraphics g, int x, int y, int w) {
+        int wide = (w - 12) / 4;
+        for (int i = 0; i < 4; i++) {
+            int which = REAL_SKY[i], left = x + i * (wide + 4);
+            boolean on = EndSky.outdoors() == which;
+            // the second side of the picture is a view out to the horizon
+            g.blit(RenderPipelines.GUI_TEXTURED,
+                    Identifier.fromNamespaceAndPath("donutprofit", "textures/sky/end_" + which + ".png"),
+                    left, y, 768F + 64F, 60F, wide, 42, 640, 336, 2304, 1536);
+            g.fill(left, y + 31, left + wide, y + 42, 0x90101628);
+            Shell.small(g, font(), REAL[i], left + (int) (wide - font().width(REAL[i]) * 0.8F) / 2, y + 33, 0.8F, Ui.TEXT);
+            if (on) Ui.outline(g, left, y, wide, 42, 0xFF000000 | Ui.PURPLE);
+            else if (m.over(left, y, wide, 42)) Ui.outline(g, left, y, wide, 42, 0xFFFFFFFF);
+            m.hit(left, y, wide, 42, () -> {
+                Settings.aurora = !on && which == EndSky.AURORA;
+                Settings.clouds = !on && which != EndSky.AURORA ? which : -1;
+                Settings.save();
+            });
+        }
+    }
+
     private static void sky(MenuScreen m, GuiGraphics g, int x, int y, int w) {
+        realSkies(m, g, x, y, w);
+        y += 47;
         int side = 92, grid = w - side - 4, third = (grid - 8) / 3;
         m.button(g, x, y, third, "Own Sky: " + onOff(Settings.sky >= 0), Settings.sky >= 0, () -> {
             Settings.sky = Settings.sky >= 0 ? -1 : 0;
@@ -135,23 +173,108 @@ final class StylePages {
                         Settings.save();
                     });
         }
-        g.drawString(font(), "Go to the End to see these", x, y + 96, Ui.DIM);
+        g.drawString(font(), "Go to the End to see these", x, y + 132, Ui.DIM);
         active(m, g, x + grid + 4, y, side, 140);
     }
 
+    private static final String[] ABOUT = {"Steady rain under grey skies", "Heavy rain with lightning",
+            "Soft flakes drifting down", "Wind-driven heavy snow", "Pink petals on the breeze",
+            "Tumbling orange leaves", "Little lights after dark", "", "Light, fine rain", "",
+            "Ice pellets bouncing down", "Blowing desert sand", "Grey ash from the sky", "Sparks rising from below",
+            "Banks of mist rolling by", "", "A gentle flurry", "Golden rain while the sun shines"};
+
     private static void weather(MenuScreen m, GuiGraphics g, int x, int y, int w) {
-        int side = 92, grid = w - side - 4, col = (grid - 4) / 2;
-        m.button(g, x, y, grid, "Back To Skies", false, () -> weatherSide = false);
-        for (int i = 0; i < Nature.WEATHERS.length; i++) {
-            int choice = i;
-            Art.tile(m, g, Art.WEATHERS[i], Nature.WEATHERS[i], x + (i % 2) * (col + 4), y + 18 + (i / 2) * 16,
-                    col, 15, Settings.weather == i, () -> {
-                        Settings.weather = Settings.weather == choice ? -1 : choice;
-                        Settings.save();
-                    });
+        int picture = 122;
+        if (Nature.shown(Settings.weather)) picked = Settings.weather;
+        else if (!Nature.shown(picked)) picked = Nature.SHOWN[0];
+        int shown = picked;
+        boolean on = Settings.weather == shown;
+        Nature.preview(g, shown, x, y, w, picture);
+        Ui.outline(g, x, y, w, picture, 0xFF000000 | Ui.PURPLE);
+        // its name, top left
+        int card = Math.max((int) (font().width(Nature.WEATHERS[shown]) * 1.2F),
+                (int) (font().width(ABOUT[shown]) * 0.8F)) + 14;
+        Ui.round(g, x + 6, y + 6, card, 27, 0xB0101628);
+        Shell.small(g, font(), Nature.WEATHERS[shown], x + 13, y + 10, 1.2F, Ui.TEXT);
+        Shell.small(g, font(), ABOUT[shown], x + 13, y + 22, 0.8F, 0xFFD0D8EC);
+        // on and off, top right
+        Ui.round(g, x + w - 58, y + 7, 52, 17, 0xB0101628);
+        g.drawString(font(), on ? "On" : "Off", x + w - 51, y + 12, Ui.TEXT, false);
+        Shell.toggle(g, x + w - 32, y + 10, on);
+        m.hit(x + w - 58, y + 7, 52, 17, () -> {
+            Settings.weather = on ? -1 : shown;
+            Settings.save();
+        });
+        // each weather's own sky, bottom left
+        Ui.round(g, x + 6, y + picture - 23, 104, 17, 0xB0101628);
+        g.drawString(font(), "Weather Sky", x + 13, y + picture - 18, Ui.TEXT, false);
+        Shell.toggle(g, x + 84, y + picture - 20, Settings.weatherSky);
+        m.hit(x + 6, y + picture - 23, 104, 17, () -> {
+            Settings.weatherSky = !Settings.weatherSky;
+            Settings.save();
+        });
+        // the aurora, bottom right
+        Ui.round(g, x + w - 92, y + picture - 23, 86, 17, 0xB0101628);
+        g.drawString(font(), "Aurora", x + w - 85, y + picture - 18, Ui.TEXT, false);
+        Shell.toggle(g, x + w - 32, y + picture - 20, Settings.aurora);
+        m.hit(x + w - 92, y + picture - 23, 86, 17, () -> {
+            Settings.aurora = !Settings.aurora;
+            if (Settings.aurora) Settings.clouds = -1;
+            Settings.save();
+        });
+
+        int wide = (w - 16) / 5, top = y + picture + 5;
+        for (int i = 0; i < Nature.SHOWN.length; i++) {
+            thumbnail(m, g, Nature.SHOWN[i], x + i % 5 * (wide + 4), top + i / 5 * 30, wide, 27);
         }
-        g.drawString(font(), "Works indoors, Nether and End", x, y + 147, Ui.DIM);
-        active(m, g, x + grid + 4, y, side, 140);
+    }
+
+    /** A little moving picture card for one weather. */
+    private static void thumbnail(MenuScreen m, GuiGraphics g, int which, int x, int y, int w, int h) {
+        // colours, then what falls: how many, how wide and tall, how fast, which colour
+        int[] c = switch (which) {
+            case Nature.LIGHT_SNOW -> new int[]{0x8AA8D0, 0xE4EEFA, 9, 1, 1, 8, 0xFFFFFF};
+            case Nature.SNOW -> new int[]{0x7E9CC8, 0xDCE8F6, 20, 1, 1, 12, 0xFFFFFF};
+            case Nature.BLIZZARD -> new int[]{0x8CA0C0, 0xE8F0FA, 44, 2, 1, 40, 0xFFFFFF};
+            case Nature.DRIZZLE -> new int[]{0x607898, 0xA0B4D0, 10, 1, 2, 40, 0xD0E0FF};
+            case 0 -> new int[]{0x4E6288, 0x93A8C8, 20, 1, 4, 60, 0xD0E0FF};
+            case Nature.THUNDER -> new int[]{0x2C3858, 0x56668A, 26, 1, 4, 80, 0xC8D8FF};
+            case Nature.PETALS -> new int[]{0xA898E0, 0xF8C8E0, 16, 2, 2, 9, 0xFF9CC4};
+            case Nature.LEAVES -> new int[]{0xB87830, 0xF0C070, 16, 2, 2, 11, 0xC84818};
+            case Nature.EMBERS -> new int[]{0x280804, 0x983810, 18, 1, 1, -12, 0xFFB040};
+            case Nature.FIREFLIES -> new int[]{0x081428, 0x1C4838, 12, 1, 1, -2, 0xE0FF70};
+            case Nature.HAIL -> new int[]{0x506078, 0x98A8BC, 16, 2, 2, 70, 0xF0F8FF};
+            case Nature.SAND -> new int[]{0x986828, 0xE0B870, 30, 3, 1, 14, 0xFFE0A0};
+            case Nature.FOG -> new int[]{0x98A0AC, 0xDCE0E8, 0, 0, 0, 0, 0};
+            case Nature.SUNSHOWER -> new int[]{0x8CB8E8, 0xF8C860, 16, 1, 4, 55, 0xFFF4C0};
+            default -> new int[]{0x302C34, 0x807070, 20, 1, 1, 7, 0xC8C4C8};
+        };
+        g.fillGradient(x, y, x + w, y + h, 0xC0000000 | c[0], 0xC0000000 | c[1]);
+        long time = System.currentTimeMillis() % 3_600_000;
+        for (int i = 0; i < c[2]; i++) {
+            int px = x + 1 + (int) Math.floorMod(i * 7919L % 101 + (which == Nature.BLIZZARD ? time / 25 : 0), w - 4L);
+            int py = y + 1 + (int) Math.floorMod(i * 6547L % 97 + time * c[5] / 1000, h - 4L - c[4]);
+            g.fill(px, py, px + c[3], py + c[4], 0xF0000000 | c[6]);
+        }
+        if (which == Nature.FOG) {
+            for (int i = 0; i < 4; i++) g.fill(x + 3 + i * 5, y + 3 + i * 4, x + w - 20 + i * 5, y + 6 + i * 4, 0x60FFFFFF);
+        }
+        if (which == Nature.THUNDER && time % 2300 < 260) {
+            int[][] bolt = {{0, 0}, {-3, 4}, {1, 8}};
+            for (int[] b : bolt) g.fill(x + w / 2 + b[0], y + 2 + b[1], x + w / 2 + b[0] + 2, y + 7 + b[1], 0xFFFFFFFF);
+        }
+        g.fill(x, y + h - 10, x + w, y + h, 0x90101628);
+        String name = Nature.WEATHERS[which];
+        float scale = Math.min(0.75F, (w - 4F) / font().width(name));
+        Shell.small(g, font(), name, x + (int) (w - font().width(name) * scale) / 2, y + h - 8, scale, Ui.TEXT);
+        if (Settings.weather == which) Ui.outline(g, x, y, w, h, 0xFF000000 | Ui.PURPLE);
+        else if (m.over(x, y, w, h)) Ui.outline(g, x, y, w, h, 0xFFFFFFFF);
+        else if (picked == which) Ui.outline(g, x, y, w, h, 0x80FFFFFF);
+        m.hit(x, y, w, h, () -> {
+            picked = which;
+            Settings.weather = which;
+            Settings.save();
+        });
     }
 
     private static void screen(MenuScreen m, GuiGraphics g, int x, int y, int w) {
@@ -169,57 +292,8 @@ final class StylePages {
         active(m, g, x + grid + 4, y, side, 140);
     }
 
-    /** Starting soon, be right back and friends. The menu shows the picture behind itself while this is open. */
-    private static void screens(MenuScreen m, GuiGraphics g, int x, int y, int w) {
-        m.button(g, x, y, w, "SHOW THE SCREEN", true, () -> Minecraft.getInstance().setScreen(new AfkScreen(m)));
-        g.drawString(font(), "WHAT IT SAYS", x, y + 18, Ui.TEXT);
-        choices(m, g, x, y + 28, w, AfkScreen.SAYS, Settings.screenSays, v -> {
-            Settings.screenSays = v;
-            Settings.screenTitle = Settings.screenLine = ""; // back to that screen's own words
-        });
-        words(m, g, x, y + 46, w, "Own title", Settings.screenTitle, "e.g. GIVEAWAY AT 8", v -> Settings.screenTitle = v);
-        words(m, g, x, y + 62, w, "Under it", Settings.screenLine, "e.g. Back in a moment!", v -> Settings.screenLine = v);
-        g.drawString(font(), "THE SCENE BEHIND IT", x, y + 80, Ui.TEXT);
-        choices(m, g, x, y + 90, w, AfkScreen.SCENES, Settings.screenScene, v -> Settings.screenScene = v);
-        choices(m, g, x, y + 108, w, AfkScreen.POSES, Settings.screenPose, v -> Settings.screenPose = v);
-        int third = (w - 8) / 3;
-        m.button(g, x, y + 126, third, "Dance: " + onOff(Settings.screenDance), Settings.screenDance, () -> {
-            Settings.screenDance = !Settings.screenDance;
-            Settings.save();
-        });
-        m.button(g, x + third + 4, y + 126, third, "Title: " + AfkScreen.COLOR_NAMES[Settings.screenColor], false, () -> {
-            Settings.screenColor = (Settings.screenColor + 1) % AfkScreen.COLORS.length;
-            Settings.save();
-        });
-        g.fill(x + third + 8, y + 129, x + third + 16, y + 137, AfkScreen.COLORS[Settings.screenColor]);
-        m.button(g, x + (third + 4) * 2, y + 126, third, "Timer: " + Values.time(Settings.afkSeconds), false,
-                () -> m.ask("Screen timer", "e.g. 30s, 5m, 1h", Values.time(Settings.afkSeconds), t -> {
-                    Integer v = Values.seconds(t);
-                    if (v != null) Settings.afkSeconds = Math.clamp(v, 10, 86400);
-                    return v != null;
-                }));
-    }
 
-    private static void choices(MenuScreen m, GuiGraphics g, int x, int y, int w, String[] names, int now,
-                                java.util.function.IntConsumer set) {
-        int each = (w - 4 * (names.length - 1)) / names.length;
-        for (int i = 0; i < names.length; i++) {
-            int choice = i;
-            m.button(g, x + i * (each + 4), y, each, names[i], now == i, () -> {
-                set.accept(choice);
-                Settings.save();
-            });
-        }
-    }
 
-    private static void words(MenuScreen m, GuiGraphics g, int x, int y, int w, String label, String now, String help,
-                              java.util.function.Consumer<String> set) {
-        String shown = now.isBlank() ? label : label + ": " + font().plainSubstrByWidth(now, w - 90);
-        m.button(g, x, y, w, shown, false, () -> m.ask(label, help, now, t -> {
-            set.accept(t.trim());
-            return true;
-        }));
-    }
 
     private static void tints(MenuScreen m, GuiGraphics g, int x, int y, int col, String title, int now,
                               java.util.function.IntConsumer set) {
@@ -276,6 +350,8 @@ final class StylePages {
 
     private static void allOff() {
         Settings.sky = Settings.endSky = Settings.weather = Settings.tint = Settings.glow = -1;
+            Settings.aurora = false;
+            Settings.clouds = -1;
         Settings.bars = Settings.stars = false;
         Settings.save();
     }

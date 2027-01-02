@@ -11,13 +11,14 @@ import java.util.Random;
  * No Minecraft code in here.
  */
 final class LavaSim {
-    static final double STEP = 0.1, TILE = 18, RADIUS = 150, CLIMB = 13, GONE_Y = -40, NEVER = 1e9;
-    static final int HALF = 9, SIDE = HALF * 2 + 1;
+    static final double STEP = 0.1, TILE = 18, CLIMB = 13, GONE_Y = -40, NEVER = 1e9;
+    static final int HALF = 13, SIDE = HALF * 2 + 1;
 
     record Bomb(double lands, double x, double z, double warn) {}
 
     final long seed;
     final int n, steps;
+    final double radius; // the island: bigger for a bigger crowd
     final double seconds;
     final int[][] height = new int[SIDE][SIDE];       // -1 where there is no island
     final int[][] decor = new int[SIDE][SIDE];        // 0 none, 1 dead tree, 2 rock, 3 ruin, 4 crates
@@ -68,14 +69,14 @@ final class LavaSim {
                 double x = centre(i), z = centre(j);
                 falls[i][j] = NEVER;
                 height[i][j] = -1;
-                if (Math.hypot(x, z) > RADIUS + random.nextDouble() * 8) continue;
+                if (Math.hypot(x, z) > radius + random.nextDouble() * 8) continue;
                 double up = 0;
                 for (double[] h : hills) up = Math.max(up, h[2] * Math.max(0, 1 - Math.hypot(x - h[0], z - h[1]) / h[3]));
                 height[i][j] = 12 + (int) Math.round(up * 0.89 / 6) * 6;
             }
         }
         height[HALF][HALF] = 66; // one last spot
-        for (int placed = 0, go = 0; placed < 24 && go < 500; go++) {
+        for (int placed = 0, go = 0; placed < 24 * (radius / 150) * (radius / 150) && go < 900; go++) {
             int i = random.nextInt(SIDE), j = random.nextInt(SIDE);
             if (height[i][j] < 0 || decor[i][j] != 0 || Math.hypot(centre(i), centre(j)) < 45) continue;
             decor[i][j] = 1 + placed++ % 4;
@@ -85,6 +86,7 @@ final class LavaSim {
     private LavaSim(long seed, int n, double seconds) {
         this.seed = seed;
         this.n = n;
+        radius = 150 * Arena.wider(n) * (Arena.tier(n) == 2 ? 0.95 : 1);
         this.seconds = seconds;
         steps = (int) (seconds / STEP) + 2;
         xs = new float[n][steps];
@@ -107,7 +109,7 @@ final class LavaSim {
                 pace = new double[n], margin = new double[n], late = new double[n], walked = new double[n];
         for (int i = 0; i < n; i++) { // scattered over the whole island, not on top of each other
             for (int go = 0; go < 60; go++) {
-                double a = random.nextDouble() * Math.PI * 2, far = Math.sqrt(random.nextDouble()) * (RADIUS - 12);
+                double a = random.nextDouble() * Math.PI * 2, far = Math.sqrt(random.nextDouble()) * (radius - 12);
                 x[i] = Math.cos(a) * far;
                 z[i] = Math.sin(a) * far;
                 boolean clear = ground(x[i], z[i], 0) > GONE_Y && !blocked(x[i], z[i], 0);
@@ -150,8 +152,8 @@ final class LavaSim {
                     tx = x[who] + vx[who] * 0.5;
                     tz = z[who] + vz[who] * 0.5;
                 } else {
-                    tx = (random.nextDouble() * 2 - 1) * 120;
-                    tz = (random.nextDouble() * 2 - 1) * 120;
+                    tx = (random.nextDouble() * 2 - 1) * (radius - 30);
+                    tz = (random.nextDouble() * 2 - 1) * (radius - 30);
                 }
                 double warn = ending || pressing ? 0.75 : 1.2;
                 bombs.add(new Bomb(t + warn, tx, tz, warn));
@@ -165,7 +167,7 @@ final class LavaSim {
                     falls[i][j] = t + 1.6;
                     break;
                 }
-                nextFall = t + seconds / 30;
+                nextFall = t + seconds / 30 / (radius / 150) / (radius / 150);
             }
 
             Collections.shuffle(order, random); // nobody always moves first

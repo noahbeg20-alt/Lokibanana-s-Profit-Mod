@@ -17,15 +17,15 @@ import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Items;
 
-/** The Cosmetics tab: end crystal looks, PvP item looks, capes, wings and accessories. Only you see them. */
+/** The Cosmetics tab: end crystal looks, PvP item looks, capes and accessories. Only you see them. */
 public final class Cosmetics {
-    private static final String[] PAGES = {"Crystals", "PvP", "Capes", "Wings", "Accessories"};
+    private static final String[] PAGES = {"Crystals", "PvP", "Capes", "Accessories"};
     private static final String PACK = "LokisLooks";
     private static int page;
     private static String problem = "";
 
     static void draw(MenuScreen m, GuiGraphics g, int x, int y, int w) {
-        int fifth = (w - 12) / 5;
+        int fifth = (w - 9) / 4;
         for (int i = 0; i < PAGES.length; i++) {
             int pick = i;
             m.button(g, x + i * (fifth + 3), y, fifth, PAGES[i], page == i, () -> page = pick);
@@ -46,19 +46,16 @@ public final class Cosmetics {
                     x, top + (names.length / 4 + 1) * 16 + 2, Ui.DIM);
             return;
         }
-        if (page == 4) {
+        if (page == 3) {
             accessories(m, g, x, top, w);
             return;
         }
-        boolean capes = page == 2;
-        String[] names = capes ? WearShapes.CAPES : WearShapes.WINGS;
-        int now = capes ? Settings.cape : Settings.wings;
+        String[] names = WearShapes.CAPES;
         int wide = w - 108, third = (wide - 8) / 3;
         for (int i = 0; i <= names.length; i++) {
             int pick = i;
-            m.button(g, x + i % 3 * (third + 4), top + i / 3 * 16, third, i == 0 ? "None" : names[i - 1], now == i, () -> {
-                if (capes) Settings.cape = pick;
-                else Settings.wings = pick;
+            m.button(g, x + i % 3 * (third + 4), top + i / 3 * 16, third, i == 0 ? "None" : names[i - 1], Settings.cape == i, () -> {
+                Settings.cape = pick;
                 Settings.save();
             });
         }
@@ -89,7 +86,7 @@ public final class Cosmetics {
         Ui.round(g, x, top, w, h, 0xB0202830);
         long now = System.currentTimeMillis();
         double age = now % 600_000 / 50.0, angle = now % 7_000 / 7_000.0 * Math.PI * 2;
-        double scale = Settings.wings > 0 ? 1.55 : 2.6;
+        double scale = 2.6;
         Scene3D s = new Scene3D(g, x + w / 2.0, top + h - 20);
         g.enableScissor(x + 1, top + 1, x + w - 1, top + h - 14);
         s.stillHeads = true;
@@ -98,7 +95,6 @@ public final class Cosmetics {
         s.playerSteady(mc.getUser().getName(), stand, 0, 0);
         List<WearShapes.Piece> worn = new java.util.ArrayList<>();
         if (Settings.cape > 0) worn.addAll(WearShapes.cape(Settings.cape - 1, null, age));
-        if (Settings.wings > 0) worn.addAll(WearShapes.wings(Settings.wings - 1, 0, age));
         if (Settings.headwear > 0) worn.addAll(WearShapes.head(Settings.headwear - 1, age));
         if (Settings.catTail) worn.addAll(WearShapes.tail(Settings.headwear - 1, age));
         for (WearShapes.Piece p : worn) s.piece(stand, p);
@@ -244,13 +240,13 @@ public final class Cosmetics {
     /** Draws what you picked on your own player, over your normal skin. */
     public static void wear(LivingEntityRenderState state, PoseStack pose, SubmitNodeCollector out) {
         var player = Minecraft.getInstance().player;
-        boolean back = Settings.cape + Settings.wings > 0 || Settings.catTail;
+        boolean back = Settings.cape > 0 || Settings.catTail;
         if (!back && Settings.headwear == 0 || player == null || player.isInvisible()) return;
         if (!(state instanceof AvatarRenderState avatar) || avatar.id != player.getId()) return;
         if (player.isSleeping() || player.isSwimming() || player.isFallFlying()) return; // lying flat
         boolean elytra = player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
         boolean crouch = player.isCrouching();
-        double walk = Math.min(1, state.walkAnimationSpeed * 1.1), age = state.ageInTicks;
+        double age = state.ageInTicks;
         int light = state.lightCoords;
         pose.pushPose();
         pose.mulPose(Axis.YP.rotationDegrees(-state.bodyRot));
@@ -265,7 +261,6 @@ public final class Cosmetics {
                 pose.mulPose(Axis.XP.rotation(0.5F));
                 pose.translate(0F, -24F, 0F);
             }
-            if (Settings.wings > 0 && !elytra) Skins.flat(pose, out, light, WearShapes.wings(Settings.wings - 1, walk, age));
             if (Settings.catTail) Skins.flat(pose, out, light, WearShapes.tail(Settings.headwear - 1, age));
             pose.popPose();
         }

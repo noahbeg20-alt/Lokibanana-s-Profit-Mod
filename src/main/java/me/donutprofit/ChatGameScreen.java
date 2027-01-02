@@ -40,10 +40,10 @@ final class ChatGameScreen extends Screen {
     }
 
     // the drawing board
-    private int boardX() { return width / 2 - boardW() / 2 - 45; }
+    private int boardX() { return width / 2 - boardW() / 2; }
     private int boardY() { return 56; }
-    private int boardW() { return Math.min(320, width - 120); }
-    private int boardH() { return Math.max(60, height - 118); }
+    private int boardW() { return Math.min(320, width - 20); }
+    private int boardH() { return Math.max(60, height - 100); }
 
     private void button(GuiGraphics g, int x, int y, int w, String label, int mouseX, int mouseY, Runnable action) {
         boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + 16;
@@ -110,84 +110,197 @@ final class ChatGameScreen extends Screen {
         }
     }
 
+    // one colour and one line of instruction each, in the order of ChatGames.NAMES
+    private static final int[] THEME = {0xFF8A5CF6, 0xFF2FBF6A, 0xFFFF9A2E, 0xFF2E9BFF, 0xFFE0485A, 0xFF18C1B4,
+            0xFFE85CC0};
+    private static final String[] HOW = {"Guess the item being drawn", "First right answer wins",
+            "Put the letters back in order", "Find the secret number", "Guess letters, or the whole word",
+            "Work it out faster than everyone", "Type the sentence first, exactly"};
+
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
         buttons.clear();
-        g.fill(0, 0, width, height, 0xF0141018);
         int game = ChatGames.game;
         if (game < 0) return;
         boolean over = ChatGames.over();
-        int mid = width / 2 - 45;
-        big(g, ChatGames.NAMES[game], mid, 8, 1.6F, 0xFF000000 | Ui.PURPLE);
-        big(g, over ? (ChatGames.winner.isEmpty() ? "Time!" : "Solved!") : ChatGames.secondsLeft() + "s",
-                width - 40, 8, 1.4F, ChatGames.secondsLeft() <= 10 ? 0xFFFF5560 : Ui.TEXT);
-        String says = ChatGames.winner.isEmpty() ? "Nobody got it: " + ChatGames.answer
-                : ChatGames.winner + " wins! (" + ChatGames.answer + ")";
-        if (game == 0) {
-            // the item stays hidden on screen: copy it and read it somewhere your viewers can't see
-            int x = boardX(), y = boardY(), w = boardW(), h = boardH();
-            g.drawString(font, "Item:", x, 34, Ui.DIM);
-            String shown = over ? ChatGames.answer : "\u25CF \u25CF \u25CF \u25CF \u25CF \u25CF \u25CF \u25CF";
-            g.drawString(font, font.plainSubstrByWidth(shown, w - 158), x + 30, 34, 0xFFFFE055);
-            boolean copied = System.currentTimeMillis() - copiedAt < 1500;
-            button(g, x + w - 124, 30, 54, copied ? "Copied!" : "Copy", mouseX, mouseY, () -> {
-                Minecraft.getInstance().keyboardHandler.setClipboard(ChatGames.answer);
-                copiedAt = System.currentTimeMillis();
-            });
-            button(g, x + w - 66, 30, 66, "New Item", mouseX, mouseY, () -> ChatGames.start(0));
-            paper(g, x, y, w, h);
-            for (int[] s : ChatGames.strokes) line(g, x + s[0] * w / 1000F, y + s[1] * h / 1000F,
-                    x + s[2] * w / 1000F, y + s[3] * h / 1000F, s[4]);
-            if (ChatGames.waiting) ink(g, "Draw here. The clock starts with your first line.", x + w / 2, y + 10, 1F,
-                    w - 30, 0xFF8A8478);
-            if (over) {
-                g.fill(x, y + h / 2 - 14, x + w, y + h / 2 + 14, 0xF0F7F1DF);
-                ink(g, says, x + w / 2, y + h / 2 - 8, 2F, w - 16, ChatGames.winner.isEmpty() ? RED_INK : GREEN_INK);
-            }
-            for (int i = 0; i < INKS.length; i++) {
-                int choice = i, bx = x + i * 18;
-                Ui.round(g, bx, y + h + 4, 16, 16, ink == i ? Ui.TEXT : 0xFF404048);
-                g.fill(bx + 2, y + h + 6, bx + 14, y + h + 18, INKS[i]);
-                buttons.add(new Button(bx, y + h + 4, 16, 16, () -> ink = choice));
-            }
-            button(g, x + INKS.length * 18 + 4, y + h + 4, 44, "Clear", mouseX, mouseY, ChatGames.strokes::clear);
-        } else {
-            int w = Math.min(360, width - 112), x = mid - w / 2, y = 30, h = height - 70;
-            paper(g, x, y, w, h);
-            int left = x + 28, room = w - 40;
-            String asked = ChatGames.prompt.replaceAll(" +", " ");
-            if (game == 4) {
-                ink(g, asked, left + room / 2, y + 12, 1.2F, room, BLUE_INK);
-                ink(g, ChatGames.blanks(), left + room / 2, y + h / 2 - 26, 3F, room, INK);
-                ink(g, "Lives: " + Math.max(0, 7 - ChatGames.wrong), left + room / 2, y + h / 2 + 14, 1.3F, room, RED_INK);
-            } else {
-                question(g, asked, left, y + 10, room, h - 66);
-            }
-            if (over) {
-                ink(g, says, left + room / 2, y + h - 44, 2F, room, ChatGames.winner.isEmpty() ? RED_INK : GREEN_INK);
-            } else if (!ChatGames.note.isEmpty()) {
-                ink(g, ChatGames.note, left + room / 2, y + h - 40, 1.2F, room, BLUE_INK);
-            }
-            ink(g, "Answer with  !your answer", left + room / 2, y + h - 16, 1F, room, 0xFF6A645A);
+        int accent = THEME[game], mid = width / 2;
+        long now = System.currentTimeMillis();
+        g.fillGradient(0, 0, width, height, 0xFA000000 | mix(accent, 0x0C0A14, 0.78), 0xFA0A0910);
+        for (int i = 0; i < 22; i++) { // soft squares drifting up behind everything
+            int size = 3 + i % 4 * 2, px = (int) ((i * 97L) % Math.max(1, width));
+            int py = height - (int) ((now / (38 + i % 5 * 9) + i * 53L) % (height + 20));
+            g.fill(px, py, px + size, py + size, 0x18000000 | accent & 0xFFFFFF);
         }
+        big(g, ChatGames.NAMES[game], mid, 6, 2F, 0xFFFFFFFF);
+        g.fill(mid - 40, 25, mid + 40, 27, accent);
+        if (game != 0) g.drawCenteredString(font, HOW[game], mid, 31, 0xFFC9C4DA);
 
-        // who is winning
-        int sx = width - 84;
-        g.drawString(font, "Top players", sx, 34, 0xFFFFD060);
-        var top = ChatGames.top();
-        for (int i = 0; i < top.size(); i++) {
-            String name = font.plainSubstrByWidth(top.get(i).getKey(), 60);
-            g.drawString(font, name, sx, 48 + i * 12, Ui.TEXT);
-            g.drawString(font, String.valueOf(top.get(i).getValue()), width - 16, 48 + i * 12, 0xFF6CF27A);
-        }
+        // the prize, and the time left
+        String prize = Settings.prize.isBlank() ? "Giveaway" : Settings.prize.trim();
+        pill(g, 8, 7, "PRIZE  " + prize, 0xFF1D1A2A, 0xFFFFD23F);
+        int left = ChatGames.secondsLeft();
+        int urgent = !over && left <= 10 && now / 350 % 2 == 0 ? 0xFFFF5560 : Ui.TEXT;
+        String clock = over ? (ChatGames.winner.isEmpty() ? "TIME!" : "SOLVED!") : left + "s";
+        pill(g, width - font.width(clock) - 20, 7, clock, 0xFF1D1A2A, urgent);
+        double full = game == 0 || game == 3 ? 120 : 60;
+        g.fill(0, 0, width, 3, 0x40FFFFFF);
+        g.fill(0, 0, (int) (width * Math.min(1, left / full)), 3, left <= 10 ? 0xFFFF5560 : accent);
+
+        if (game == 0) drawing(g, mouseX, mouseY, over);
+        else card(g, game, accent, over);
+
+        // how to answer
         boolean live = false;
         for (int p = 0; p < 3; p++) live |= Chat.on(p);
         String warn = !live ? "Connect your chat on the Giveaway tab first"
                 : Giveaway.entries.isEmpty() ? "Nobody is in the giveaway yet, so nobody can answer" : "";
-        if (!warn.isEmpty()) big(g, warn, mid, height - 34, 1F, 0xFFFF8088);
-        button(g, width / 2 - 104, height - 20, 100, game == 0 ? "Next Drawing" : "Next Round", mouseX, mouseY,
-                () -> ChatGames.start(ChatGames.game));
-        button(g, width / 2 + 4, height - 20, 100, "Back", mouseX, mouseY, this::onClose);
+        int footer = height - 36;
+        if (game != 0) {
+            String say = !warn.isEmpty() ? warn : "Type in chat:  !your answer";
+            pill(g, mid - (font.width(say) + 12) / 2, footer, say, 0xFF1D1A2A, warn.isEmpty() ? Ui.TEXT : 0xFFFF8088);
+        } else if (!warn.isEmpty()) g.drawCenteredString(font, warn, mid, 44, 0xFFFF8088);
+        if (over && ChatGames.winner.isEmpty()) { // nobody got it, so ask something else
+            button(g, mid - 102, height - 20, 100, game == 0 ? "New Drawing" : "New Question", mouseX, mouseY,
+                    () -> ChatGames.start(ChatGames.game));
+            button(g, mid + 2, height - 20, 100, "Back", mouseX, mouseY, this::onClose);
+        } else {
+            button(g, mid - 50, height - 20, 100, "Back", mouseX, mouseY, this::onClose);
+        }
+        if (over) result(g, mid, now);
+    }
+
+    /** The drawing game: a sheet of paper to draw on, with the item hidden above it. */
+    private void drawing(GuiGraphics g, int mouseX, int mouseY, boolean over) {
+        // the item stays hidden on screen: copy it and read it somewhere your viewers can't see
+        int x = boardX(), y = boardY(), w = boardW(), h = boardH();
+        g.drawString(font, "Item:", x, 34, Ui.DIM);
+        String shown = over ? ChatGames.answer : "\u25CF \u25CF \u25CF \u25CF \u25CF \u25CF \u25CF \u25CF";
+        g.drawString(font, font.plainSubstrByWidth(shown, w - 158), x + 30, 34, 0xFFFFE055);
+        boolean copied = System.currentTimeMillis() - copiedAt < 1500;
+        button(g, x + w - 124, 30, 54, copied ? "Copied!" : "Copy", mouseX, mouseY, () -> {
+            Minecraft.getInstance().keyboardHandler.setClipboard(ChatGames.answer);
+            copiedAt = System.currentTimeMillis();
+        });
+        if (!over) button(g, x + w - 66, 30, 66, "New Item", mouseX, mouseY, () -> ChatGames.start(0));
+        paper(g, x, y, w, h);
+        for (int[] s : ChatGames.strokes) line(g, x + s[0] * w / 1000F, y + s[1] * h / 1000F,
+                x + s[2] * w / 1000F, y + s[3] * h / 1000F, s[4]);
+        if (ChatGames.waiting) ink(g, "Draw here. Viewers type  !item name", x + w / 2, y + 10, 1F, w - 30, 0xFF8A8478);
+        for (int i = 0; i < INKS.length; i++) {
+            int choice = i, bx = x + i * 18;
+            Ui.round(g, bx, y + h + 4, 16, 16, ink == i ? Ui.TEXT : 0xFF404048);
+            g.fill(bx + 2, y + h + 6, bx + 14, y + h + 18, INKS[i]);
+            buttons.add(new Button(bx, y + h + 4, 16, 16, () -> ink = choice));
+        }
+        button(g, x + INKS.length * 18 + 4, y + h + 4, 44, "Clear", mouseX, mouseY, ChatGames.strokes::clear);
+    }
+
+    /** Every other game: a sheet of paper with the puzzle laid out on it. */
+    private void card(GuiGraphics g, int game, int accent, boolean over) {
+        int w = Math.min(360, width - 20), x = width / 2 - w / 2, y = 45, h = height - 87;
+        paper(g, x, y, w, h);
+        g.fill(x, y, x + w, y + 4, accent);
+        int left = x + 26, room = w - 34, mid = left + room / 2, centre = y + h / 2;
+        String asked = ChatGames.prompt.replaceAll(" +", " ");
+        switch (game) {
+            case 1 -> question(g, asked, left, y + 10, room, h - 34);
+            case 2 -> { // the jumbled letters on tiles
+                String letters = asked.substring(asked.indexOf(':') + 1).trim();
+                tiles(g, letters, mid, centre - 14, room, accent);
+                ink(g, letters.length() + " letters", mid, centre + 24, 1F, room, 0xFF6A645A);
+            }
+            case 3 -> { // the number line closing in
+                ink(g, "?", mid, y + 12, 4F, room, accent);
+                int bx = left + 10, bw = room - 20, by = centre + 12;
+                g.fill(bx, by, bx + bw, by + 8, 0xFFD8D0BC);
+                g.fill(bx + bw * (ChatGames.low - 1) / 1000, by, bx + Math.max(2, bw * ChatGames.high / 1000), by + 8, accent);
+                ink(g, ChatGames.low + "  to  " + ChatGames.high, mid, by - 18, 1.6F, room, INK);
+                if (!over) ink(g, ChatGames.note.isEmpty() ? "Somewhere from 1 to 1000" : ChatGames.note, mid, by + 14, 1F,
+                        room, BLUE_INK);
+            }
+            case 4 -> { // tiles for the word, hearts for the lives
+                tiles(g, ChatGames.blanks().replace(" ", "").length() == ChatGames.answer.length()
+                        ? ChatGames.blanks().replace(" ", "") : spaced(), mid, centre - 24, room, accent);
+                for (int i = 0; i < 7; i++) heart(g, mid - 55 + i * 16, centre + 15, i < 7 - ChatGames.wrong ? 0xFFE0354A : 0xFFD0C8B8);
+                StringBuilder used = new StringBuilder();
+                for (char c : new java.util.TreeSet<>(ChatGames.tried)) used.append(Character.toUpperCase(c)).append(' ');
+                if (used.length() > 0) ink(g, "Tried:  " + used.toString().trim(), mid, centre + 30, 1F, room, 0xFF6A645A);
+                if (!over && !ChatGames.note.isEmpty()) ink(g, ChatGames.note, mid, y + h - 14, 1F, room, BLUE_INK);
+            }
+            case 5 -> {
+                String sum = asked.replace("What is ", "").replace("?", "").replace(" x ", " \u00D7 ");
+                ink(g, "What is", mid, centre - 40, 1.4F, room, 0xFF6A645A);
+                ink(g, sum, mid, centre - 18, 4F, room, INK);
+                ink(g, "= ?", mid, centre + 22, 2.4F, room, accent);
+            }
+            default -> {
+                String phrase = asked.substring(asked.indexOf(':') + 1).trim();
+                ink(g, "TYPE THIS", mid, y + 14, 1.4F, room, accent);
+                g.fill(left, centre - 24, left + room, centre + 24, 0x30E85CC0);
+                question(g, phrase, left + 6, centre - 22, room - 12, 44);
+            }
+        }
+    }
+
+    /** The hangman word with a gap for each space, one character for each tile. */
+    private static String spaced() {
+        StringBuilder out = new StringBuilder();
+        for (char c : ChatGames.answer.toCharArray()) {
+            out.append(c == ' ' ? ' ' : ChatGames.over() || ChatGames.tried.contains(c) ? Character.toUpperCase(c) : '_');
+        }
+        return out.toString();
+    }
+
+    /** Wooden letter tiles, one per character; '_' is a tile still face down and ' ' is a gap. */
+    private void tiles(GuiGraphics g, String letters, int mid, int y, int room, int accent) {
+        int step = Math.min(30, room / Math.max(1, letters.length())), size = step - 3;
+        int x = mid - step * letters.length() / 2;
+        for (int i = 0; i < letters.length(); i++, x += step) {
+            char c = letters.charAt(i);
+            if (c == ' ') continue;
+            g.fill(x + 2, y + 3, x + size + 2, y + size + 5, 0x50000000);
+            g.fill(x, y, x + size, y + size + 2, 0xFF9A6A34);
+            g.fill(x, y, x + size, y + size, c == '_' ? mix(accent, 0x2A2030, 0.35) | 0xFF000000 : 0xFFF2D9A0);
+            if (c != '_') ink(g, String.valueOf(c), x + size / 2, y + Math.max(1, size / 2 - 7), size / 13F + 0.2F, size, INK);
+        }
+    }
+
+    private void heart(GuiGraphics g, int x, int y, int color) {
+        g.fill(x + 1, y, x + 5, y + 2, color);
+        g.fill(x + 7, y, x + 11, y + 2, color);
+        g.fill(x, y + 2, x + 12, y + 5, color);
+        for (int r = 0; r < 5; r++) g.fill(x + 1 + r, y + 5 + r, x + 11 - r, y + 6 + r, color);
+    }
+
+    /** Who got it, across the middle of the screen. */
+    private void result(GuiGraphics g, int mid, long now) {
+        boolean won = !ChatGames.winner.isEmpty();
+        int y = height / 2 - 34;
+        g.fill(0, y, width, y + 68, 0xFF100D1A);
+        int edge = won ? 0xFFFFD23F : 0xFFE0485A;
+        g.fill(0, y, width, y + 2, edge);
+        g.fill(0, y + 66, width, y + 68, edge);
+        big(g, won ? "WINNER" : "TIME'S UP", mid, y + 8, 1.6F, edge);
+        big(g, won ? ChatGames.winner : "Nobody got it", mid, y + 26, 2.2F, 0xFFFFFFFF);
+        String under = won && !Settings.prize.isBlank() ? "wins " + Settings.prize.trim() + "   -   " : "";
+        g.drawCenteredString(font, under + "answer: " + ChatGames.answer, mid, y + 52, won ? 0xFF6CF27A : 0xFFC9C4DA);
+        if (!won) return;
+        for (int i = 0; i < 70; i++) { // confetti
+            int px = (int) ((i * 131L) % Math.max(1, width) + Math.sin(now / 300.0 + i) * 6);
+            int py = (int) ((now / (9 + i % 7) + i * 67L) % height);
+            g.fill(px, py, px + 3, py + 4, THEME[i % THEME.length]);
+        }
+    }
+
+    private void pill(GuiGraphics g, int x, int y, String text, int back, int color) {
+        Ui.round(g, x, y, font.width(text) + 12, 14, back);
+        g.drawString(font, text, x + 6, y + 3, color);
+    }
+
+    private static int mix(int a, int b, double f) {
+        int out = 0;
+        for (int s = 0; s <= 16; s += 8) out |= (int) (((a >> s) & 255) * (1 - f) + ((b >> s) & 255) * f) << s;
+        return out;
     }
 
     private void line(GuiGraphics g, float x0, float y0, float x1, float y1, int color) {

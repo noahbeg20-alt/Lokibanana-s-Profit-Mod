@@ -1,27 +1,27 @@
 package me.donutprofit;
 
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.PlayerModelType;
 import net.minecraft.resources.Identifier;
 
-/** The round wheel of emotes: eight to a page, the one under the mouse dancing in its slice. */
+/**
+ * The emote wheel: eight cards round a circle, each with you doing that emote. The one under the mouse dances,
+ * and dances big in the middle.
+ */
 final class EmoteScreen extends Screen {
-    private static final Identifier WHEEL = art("wheel"), LINES = art("wheel_lines"), SLICE = art("wheel_slice"),
-            DOT = art("dot");
+    private static final Identifier DOT = art("dot");
     private static final int PAGES = (Emotes.NAMES.length + Emotes.PER_PAGE - 1) / Emotes.PER_PAGE;
-    private static final int MUTED = 0xFF9A9AA8, WHITE = 0xFFFFFFFF;
+    private static final int MUTED = 0xFFB8B8C8, WHITE = 0xFFFFFFFF;
     private static int page;
     private final KeyMapping key;
     private final long opened = System.currentTimeMillis();
-    private long last = opened;
-    private double pointed, shown; // where the highlight is heading and where it is, in eighths of a turn
-    private float glow;
-
     EmoteScreen(KeyMapping key) {
         super(Component.literal("Emotes"));
         this.key = key;
@@ -41,32 +41,34 @@ final class EmoteScreen extends Screen {
         // the world stays clear behind the wheel
     }
 
+    /** From the middle of the screen to the middle of a card. */
     private int radius() {
-        return Math.max(82, Math.min(124, (int) (Math.min(width, height) * 0.43)));
+        return Math.max(72, Math.min(132, (int) (Math.min(width * 0.9, height - 34) / 2.58)));
     }
 
-    private int arrowAt(int side) {
-        return width / 2 + side * (radius() + 20);
+    private int card() {
+        return (int) (radius() * 0.56);
     }
 
-    /** The slot under the mouse: 0 to 7, or -1. */
+    private int middleY() {
+        return height / 2 - 7;
+    }
+
+    private int cardX(int slot) {
+        return width / 2 + (int) Math.round(Math.sin(slot * Math.PI / 4) * radius()) - card() / 2;
+    }
+
+    private int cardY(int slot) {
+        return middleY() - (int) Math.round(Math.cos(slot * Math.PI / 4) * radius()) - card() / 2;
+    }
+
+    /** The card under the mouse: 0 to 7, or -1. */
     private int hovered(double mx, double my) {
-        double dx = mx - width / 2.0, dy = my - height / 2.0, far = Math.hypot(dx, dy);
-        if (far < radius() * 0.4 || far > radius() + 6) return -1;
-        int slot = Math.floorMod((int) Math.round(Math.atan2(dx, -dy) / (Math.PI / 4)), Emotes.PER_PAGE);
-        return page * Emotes.PER_PAGE + slot < Emotes.NAMES.length ? slot : -1;
-    }
-
-    /** -1 or 1 when the mouse is on an arrow, otherwise 0. */
-    private int arrow(double mx, double my) {
-        for (int side = -1; side <= 1; side += 2) {
-            if (Math.hypot(mx - arrowAt(side), my - height / 2.0) <= 11) return side;
+        for (int slot = 0; slot < Emotes.PER_PAGE; slot++) {
+            if (page * Emotes.PER_PAGE + slot < Emotes.NAMES.length && mx >= cardX(slot) && mx < cardX(slot) + card()
+                    && my >= cardY(slot) && my < cardY(slot) + card()) return slot;
         }
-        return 0;
-    }
-
-    private boolean onStop(double mx, double my) {
-        return Emotes.playing >= 0 && Math.abs(mx - width / 2.0) < 18 && Math.abs(my - height / 2.0 - 18) < 7;
+        return -1;
     }
 
     /** A square picture centred on a point, stretched to the size asked for and tinted. */
@@ -91,130 +93,75 @@ final class EmoteScreen extends Screen {
         return Math.round((color >>> 24) * Math.max(0F, Math.min(1F, by))) << 24 | color & 0xFFFFFF;
     }
 
+    private static boolean starred(int id) {
+        return Settings.emoteStars.contains("," + id + ",");
+    }
+
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
         long now = System.currentTimeMillis();
-        double step = Math.min(1, (now - last) / 60.0);
-        last = now;
         float in = Math.min(1F, (now - opened) / 140F);
         in = 1 - (1 - in) * (1 - in) * (1 - in);
-        int cx = width / 2, cy = height / 2, r = radius();
+        int cx = width / 2, cy = middleY(), r = radius(), s = card();
         int over = hovered(mouseX, mouseY);
         int accent = 0xFF000000 | Ui.PURPLE;
-        if (over >= 0) {
-            if (glow < 0.05F) shown = over; // arriving from nowhere: no sweep round the wheel
-            pointed = over;
-        }
-        double turn = ((pointed - shown) % 8 + 12) % 8 - 4; // the short way round
-        shown += turn * step;
-        glow += (float) (((over >= 0 ? 1 : 0) - glow) * step);
-
-        g.pose().pushMatrix();
-        g.pose().translate(cx, cy);
-        g.pose().scale(0.9F + 0.1F * in, 0.9F + 0.1F * in);
-        g.pose().translate(-cx, -cy);
-        float across = r * 512F / 240F; // the pictures have a little room round the wheel for the shadow
-        picture(g, WHEEL, cx, cy, across, fade(0xD0101016, in));
-        picture(g, LINES, cx, cy, across, fade(accent, in));
-        if (glow > 0.02F) {
-            g.pose().pushMatrix();
-            g.pose().translate(cx, cy);
-            g.pose().rotate((float) (shown * Math.PI / 4));
-            picture(g, SLICE, 0, 0, across, fade(accent, glow * in));
-            g.pose().popMatrix();
-        }
         double time = now % 1_000_000 / 1000.0;
+        var player = Minecraft.getInstance().player;
+        if (player == null) return;
+        var skin = player.getSkin();
+        Identifier texture = skin.body().texturePath();
+        boolean slim = skin.model() == PlayerModelType.SLIM;
+
+        // the circle in the middle, with you in it
+        picture(g, DOT, cx, cy, r * 1.34F, fade(0x40000000 | accent & 0xFFFFFF, in));
+        picture(g, DOT, cx, cy, r * 1.31F, fade(0xE00C0C14, in));
+        int shown = over >= 0 ? page * Emotes.PER_PAGE + over : Emotes.playing;
+        double[] stance = Emotes.stance(shown >= 0 ? shown : 0, shown >= 0 ? time : 0.35);
+        EmoteFigure.draw(g, texture, slim, stance, cx, cy + r * 0.24, r * 0.72 / 34, 0.35, in);
+        words(g, shown >= 0 ? Emotes.NAMES[shown] : "Emotes", cx, cy + r * 0.38F, 1.15F, r * 1.0F, fade(WHITE, in));
+        for (int i = 0; i < PAGES; i++) {
+            picture(g, DOT, cx + (i - (PAGES - 1) / 2F) * 8, cy + r * 0.52F, i == page ? 5F : 3.5F,
+                    fade(i == page ? WHITE : 0x70FFFFFF, in));
+        }
+
         for (int i = 0; i < Emotes.PER_PAGE; i++) {
             int id = page * Emotes.PER_PAGE + i;
             if (id >= Emotes.NAMES.length) break;
-            double a = i * Math.PI / 4;
-            float x = cx + (float) (Math.sin(a) * r * 0.70), y = cy - (float) (Math.cos(a) * r * 0.70);
             boolean lit = i == over, on = id == Emotes.playing;
-            figure(g, x, y - r * 0.05F, r / 140F * (lit ? 1.18F : 1F), Emotes.stance(id, lit || on ? time : 0.35),
-                    lit || on ? WHITE : 0xFFC4C4D0, lit || on ? accent : 0xFF9A9AB0, in);
-            words(g, Emotes.NAMES[id], x, y + r * 0.14F, 0.58F, r * 0.46F, fade(lit ? WHITE : MUTED, in));
-            if (on) picture(g, DOT, x, y + r * 0.205F, 3.5F, fade(accent, in));
+            int x = cardX(i), y = cardY(i);
+            if (lit) { // a soft glow round the one you're on
+                for (int ring = 3; ring >= 1; ring--) {
+                    Ui.round(g, x - ring, y - ring, s + ring * 2, s + ring * 2, 8 + ring,
+                            fade((70 - ring * 15) << 24 | accent & 0xFFFFFF, in));
+                }
+            }
+            Ui.round(g, x, y, s, s, 8, fade(lit ? 0xE0262270 : 0xC8101426, in));
+            Ui.outline(g, x, y, s, s, 8, fade(lit ? accent : on ? 0xFF55FF88 : 0x60A0A8D0, in));
+            EmoteFigure.draw(g, texture, slim, Emotes.stance(id, lit || on ? time : 0.35), x + s / 2.0,
+                    y + s * 0.88, s * 0.76 / 34, 0.35, in);
+            g.drawString(font, String.valueOf(i + 1), x + 5, y + 4, fade(WHITE, in), false);
+            if (on) picture(g, DOT, x + s - 8, y + 8, 6F, fade(0xFF55FF88, in));
+            if (starred(id)) g.drawString(font, "\u2606", x + s - 12, y + s - 12, fade(0xFFFFD84A, in), true);
         }
-
-        // the middle: the name of what you are pointing at, and which page
-        String title = over >= 0 ? Emotes.NAMES[page * Emotes.PER_PAGE + over]
-                : Emotes.playing >= 0 ? Emotes.NAMES[Emotes.playing] : "Emotes";
-        words(g, title, cx, cy - 6, 1F, r * 0.68F, fade(WHITE, in));
-        for (int i = 0; i < PAGES; i++) {
-            picture(g, DOT, cx + (i - (PAGES - 1) / 2F) * 7, cy + 6, i == page ? 4.5F : 3F,
-                    fade(i == page ? accent : 0x66FFFFFF, in));
-        }
-        if (Emotes.playing >= 0) words(g, "STOP", cx, cy + 18, 0.7F, 40, fade(onStop(mouseX, mouseY) ? 0xFFFF6B6B : MUTED, in));
-
-        // the two arrows
-        int pointing = arrow(mouseX, mouseY);
-        for (int side = -1; side <= 1; side += 2) {
-            float x = arrowAt(side);
-            picture(g, DOT, x, cy, 20, fade(pointing == side ? accent : 0xC0101016, in));
-            stroke(g, x - side * 2, cy - 4, x + side * 2, cy, 1.5F, fade(WHITE, in));
-            stroke(g, x + side * 2, cy, x - side * 2, cy + 4, 1.5F, fade(WHITE, in));
-        }
-        g.pose().popMatrix();
-    }
-
-    /** A line with rounded ends. */
-    private static void stroke(GuiGraphics g, double x0, double y0, double x1, double y1, float thick, int color) {
-        g.pose().pushMatrix();
-        g.pose().translate((float) x0, (float) y0);
-        g.pose().rotate((float) Math.atan2(y1 - y0, x1 - x0));
-        g.pose().scale((float) Math.hypot(x1 - x0, y1 - y0) / 10F, thick / 10F);
-        g.fill(0, -5, 10, 5, color);
-        g.pose().popMatrix();
-        picture(g, DOT, (float) x0, (float) y0, thick * 1.02F, color);
-        picture(g, DOT, (float) x1, (float) y1, thick * 1.02F, color);
-    }
-
-    /** A little rounded person in a stance, seen from the front. */
-    private static void figure(GuiGraphics g, float x, float y, float size, double[] p, int body, int arms, float in) {
-        g.pose().pushMatrix();
-        g.pose().translate(x, y);
-        g.pose().scale(size, size);
-        g.pose().translate(0F, (float) -p[Emotes.HOP] * 0.5F);
-        if (p[Emotes.FLIP] != 0) g.pose().rotate((float) p[Emotes.FLIP]);
-        g.pose().scale((float) (1 - 0.5 * Math.abs(Math.sin(p[Emotes.SPIN]))), 1F);
-        double sway = p[Emotes.SWAY], top = -7 + p[Emotes.LEAN] * 3, lean = p[Emotes.TILT] * 14;
-        int white = fade(body, in), tint = fade(arms, in);
-        stroke(g, sway, 3, sway + lean, top, 3.4F, white);
-        picture(g, DOT, (float) (sway + lean), (float) top - 5, 6.6F, white);
-        for (int side = -1; side <= 1; side += 2) {
-            int at = side < 0 ? Emotes.RF : Emotes.LF;
-            double f = p[at], o = p[at + 1], f2 = f + p[at + 2], o2 = o + p[at + 3];
-            double sx = sway + lean + side * 1.5, sy = top + 1;
-            double ex = sx + side * 6 * Math.sin(o) + 2 * Math.sin(f), ey = sy + 6 * Math.cos(o) * Math.cos(f);
-            double hx = ex + side * 6 * Math.sin(o2) + 2 * Math.sin(f2), hy = ey + 6 * Math.cos(o2) * Math.cos(f2);
-            int leg = side < 0 ? Emotes.RLF : Emotes.LLF;
-            double lf = p[leg], lo = p[leg + 1], knee = p[leg + 2];
-            double kx = sway + side * 1.7 + side * 6 * Math.sin(lo) + 2 * Math.sin(lf),
-                    ky = 3 + 6 * Math.cos(lo) * Math.cos(lf);
-            double fx = kx + side * 6 * Math.sin(lo) + 2 * Math.sin(lf - knee),
-                    fy = ky + 6 * Math.cos(lo) * Math.cos(lf - knee);
-            stroke(g, sway + side * 1.2, 3, kx, ky, 2.4F, white);
-            stroke(g, kx, ky, fx, fy, 2.4F, white);
-            stroke(g, sx, sy, ex, ey, 2.1F, tint);
-            stroke(g, ex, ey, hx, hy, 2.1F, tint);
-        }
-        g.pose().popMatrix();
+        words(g, "Scroll for more emotes  \u00b7  right click stops  \u00b7  middle click stars", cx,
+                cy + r + s / 2F + 10, 0.9F, width - 8, fade(MUTED, in));
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
-        if (event.button() != 0) {
-            onClose();
-            return true;
-        }
-        int side = arrow(event.x(), event.y()), slot = hovered(event.x(), event.y());
-        if (side != 0) {
-            turn(side);
-        } else if (slot >= 0) {
-            pick(slot);
-        } else if (onStop(event.x(), event.y())) {
+        int slot = hovered(event.x(), event.y());
+        if (event.button() == 1) {
             Emotes.stop();
             onClose();
+        } else if (event.button() == 2) {
+            if (slot >= 0) {
+                int id = page * Emotes.PER_PAGE + slot;
+                String stars = Settings.emoteStars.isEmpty() ? "," : Settings.emoteStars;
+                Settings.emoteStars = starred(id) ? stars.replace("," + id + ",", ",") : stars + id + ",";
+                Settings.save();
+            }
+        } else if (slot >= 0) {
+            pick(slot);
         }
         return true;
     }

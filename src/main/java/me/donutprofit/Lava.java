@@ -20,10 +20,9 @@ final class Lava {
 
         s = new Scene3D(g, x + w / 2.0, y + h * 0.54);
         s.game = true;
-        s.fineNames = true;
         double turn = Math.sin(t * 0.09 + (seed & 7)) * 0.38;
         double over = ease(done);
-        double zoom = lerp(sim.at(sim.camZoom, t), 2.1, over) * viewZoom;
+        double zoom = lerp(sim.at(sim.camZoom, t) / Math.pow(Arena.wider(sim.n), 0.4), 2.1, over) * viewZoom;
         double lx = lerp(sim.at(sim.camX, t), sim.at(sim.xs[winner], t), over);
         double lz = lerp(sim.at(sim.camZ, t), sim.at(sim.zs[winner], t), over);
         double ly = lerp(Math.max(16, lava * 0.75 + 8), sim.at(sim.ys[winner], t) + 12, over);
