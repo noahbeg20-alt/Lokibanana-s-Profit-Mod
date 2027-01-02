@@ -54,6 +54,7 @@ final class LyricStyle {
                   boolean around) {}
 
     static final Preset[] PRESETS = {
+            new Preset("Word Flow", 28, 0xFFFFFF, false, 1, 1, 175, false, false), // one soft word at a time
             new Preset("White Razor", 0, 0xFFFFFF, true, 12, 6, 170, false, false),
             new Preset("Neon", 1, NEON, true, 12, 6, 170, false, false),
             new Preset("Neon Razor", 0, NEON, true, 13, 4, 170, false, false),

@@ -327,6 +327,11 @@ final class MenuScreen extends Screen {
 
     private int gamesPage; // 24 games to a page
 
+    private static void gameVolume(int v) {
+        Settings.gameVolume = Math.clamp(v, 0, 100);
+        Settings.save();
+    }
+
     private void games(GuiGraphics g, int x, int y, int w) {
         int col = (w - 12) / 4;
         int pages = (Games.NAMES.length + 23) / 24;
@@ -353,6 +358,10 @@ final class MenuScreen extends Screen {
         } else {
             g.drawString(font, "Entries: " + Giveaway.entries.size(), x, y + 142, Ui.TEXT);
         }
+        button(g, x + 154, y + 138, 20, "-", false, () -> gameVolume(Settings.gameVolume - 10));
+        button(g, x + 176, y + 138, w - 292, "Game volume: " + Settings.gameVolume + "%", false,
+                () -> askNumber("Game volume", Settings.gameVolume, 0, 100, v -> gameVolume(v)));
+        button(g, x + w - 114, y + 138, 20, "+", false, () -> gameVolume(Settings.gameVolume + 10));
         if (Games.game >= 0) {
             button(g, x + w - 60, y + 138, 60, "Watch", false,
                     () -> Minecraft.getInstance().setScreen(new CinemaScreen(this)));
@@ -732,6 +741,13 @@ final class MenuScreen extends Screen {
                     () -> askNumber("Win streak", Settings.streak, 0, 9_999_999, v -> Settings.streak = v));
             button(g, cx, y + 98, cw, "Menu Size: " + Settings.menuScale + "%", false,
                     () -> askNumber("Menu size %", Settings.menuScale, 40, 150, v -> Settings.menuScale = v));
+            button(g, cx, y + 116, cw, Settings.payGuard == 0 ? "PayGuard: Off"
+                    : "PayGuard: ask before paying " + Settings.payGuard + "M or more", false,
+                    () -> askNumber("PayGuard limit in millions (0 = off)", Settings.payGuard, 0, 1_000_000,
+                            v -> {
+                                Settings.payGuard = v;
+                                Settings.save();
+                            }));
             return;
         }
 

@@ -30,7 +30,7 @@ final class Arena {
 
     static double[] hurtAt = new double[0]; // progress at which each one loses an arm; 2 means never
     private static final java.util.Map<Integer, double[]> WOUNDS = new java.util.LinkedHashMap<>(); // where
-    private static final java.util.Map<Integer, double[]> UNNAMED = new java.util.HashMap<>();
+    static final java.util.Map<Integer, double[]> UNNAMED = new java.util.HashMap<>();
     private static long woundSeed;
 
     static void draw(GuiGraphics graphics, int left, int top, int width, int height, int which,
@@ -55,7 +55,8 @@ final class Arena {
         scare = 0;
         if (hurtAt.length < n) hurtAt = new double[n];
         // injuries never change when anyone goes out, so the game takes just as long
-        for (int i = 0; i < n; i++) hurtAt[i] = luck(i, 810) < 0.55 ? 0.08 + luck(i, 811) * 0.7 : 2;
+        for (int i = 0; i < n; i++) hurtAt[i] = game != 3 && luck(i, 810) < 0.55 ? 0.08 + luck(i, 811) * 0.7 : 2;
+        Scene3D.daylight = !Scenery.space(game);
         switch (game) {
             case 0 -> ArenaShows.carousel();
             case 1 -> ArenaShows.conveyor();
@@ -135,9 +136,8 @@ final class Arena {
     static void camera(double yaw, double pitch, double zoom, double lx, double ly, double lz,
                                double wx, double wy, double wz) {
         double t = ease(done), intro = 1 - ease(p / 0.09);
-        yaw += intro * 0.85;
         pitch += intro * 0.16;
-        s.camera(lerp(yaw, yaw * 0.3, t), lerp(pitch, 0.25, t),
+        s.camera(0, lerp(pitch, 0.25, t), // it stays facing forwards: no swinging round
                 lerp(zoom * 0.86 * (1 - intro * 0.28), Math.max(zoom, 1.9), t) * viewZoom,
                 lerp(lx, wx, t), lerp(ly, wy + 13, t), lerp(lz, wz, t));
     }

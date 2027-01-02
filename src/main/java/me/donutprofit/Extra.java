@@ -24,7 +24,7 @@ final class Extra {
             new Game(CHARGE, 0xFF0A080C, 0xFF241C28, 0, "block.chain.break", "ambient.cave"), // Axes
             new Game(FALL, 0xFF4AA0F0, 0xFFD8F0FF, 0, "entity.iron_golem.attack", "entity.phantom.flap"), // Fist
             new Game(FALL, 0xFF384860, 0xFFC0A890, 0, "block.chain.break", "block.barrel.close"), // Crates
-            new Game(FALL, 0xFFFF9AD0, 0xFFFFE8B8, 0, "block.slime_block.place", "block.note_block.bell"), // Candy
+            new Game(FALL, 0xFFFF9AD0, 0xFFFFE8B8, 0, "block.slime_block.place", "block.note_block.pling"), // Candy
             new Game(GRAB, 0xFF05070F, 0xFF243048, 45, "entity.zombie.ambient", "ambient.cave"), // Zombies
             new Game(GRAB, 0xFF101C30, 0xFF4A6070, 0, "entity.elder_guardian.ambient", "entity.generic.splash"), // Kraken
             new Game(GRAB, 0xFFC87838, 0xFFFFDC98, 0, "block.sand.break", "entity.husk.ambient"), // Quicksand
@@ -85,7 +85,7 @@ final class Extra {
     }
 
     private static void under(int color) {
-        slab(-460, -170, 460, 240, -24, color);
+        slab(-700, -112, 700, 460, -0.7, color);
     }
 
     private static void tree(double px, double pz, double tall, int trunk, int leaves) {
@@ -233,7 +233,7 @@ final class Extra {
             case 34 -> { // on top of the clouds
                 for (int i = 0; i < 18; i++) {
                     double cx = ((i * 131 + now / 80.0) % 640) - 320;
-                    slab(cx - 46, (i * 61) % 280 - 100 - 14, cx + 46, (i * 61) % 280 - 100 + 14, -40, 0xB0FFFFFF);
+                    slab(cx - 46, (i * 61) % 280 - 100 - 14, cx + 46, (i * 61) % 280 - 100 + 14, -0.4, 0xB0FFFFFF);
                 }
                 for (int i = 0; i < 7; i++) Scenery.island(-180 + i * 60, i % 2 == 0 ? -46 : 46, 74, 56, 0.12, -6, 14, 0xFFE4EEFF, 0xFFB8CCE8);
                 oval(206, 102, 0xFFF8FBFF, 0xFFC8D8F0);

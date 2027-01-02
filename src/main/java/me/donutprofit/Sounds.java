@@ -98,9 +98,12 @@ final class Art {
         g.pose().translate(x, y);
         g.pose().scale(size / 10F, size / 10F);
         for (int row = 0; row < rows.length; row++) {
-            for (int col = 0; col < rows[row].length(); col++) {
-                int c = KEY.indexOf(rows[row].charAt(col));
-                if (c >= 0) g.fill(col, row, col + 1, row + 1, 0xFF000000 | RGB[c]);
+            for (int col = 0, end; col < rows[row].length(); col = end) {
+                char dot = rows[row].charAt(col);
+                end = col + 1;
+                while (end < rows[row].length() && rows[row].charAt(end) == dot) end++;
+                int c = KEY.indexOf(dot);
+                if (c >= 0) g.fill(col, row, end, row + 1, 0xFF000000 | RGB[c]);
             }
         }
         g.pose().popMatrix();

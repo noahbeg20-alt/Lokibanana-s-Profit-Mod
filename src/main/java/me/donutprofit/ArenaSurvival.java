@@ -450,8 +450,9 @@ final class ArenaSurvival {
             return;
         }
         switch (game) {
-            case 4 -> { // a packed hall
+            case 4 -> { // a packed hall, or out in the open on a sunny day
                 s.sky(x, y, w, h, 0xFF07050F, 0xFF241238, 0);
+                if (Scene3D.daylight) return;
                 for (int row = 0; row < 4; row++) {
                     g.fill(x + 1, y + 20 + row * 9, x + w - 1, y + 29 + row * 9, mix(0xFF150E24, 0xFF2A1A3C, row / 3.0));
                     for (int i = 0; i < 30; i++) {

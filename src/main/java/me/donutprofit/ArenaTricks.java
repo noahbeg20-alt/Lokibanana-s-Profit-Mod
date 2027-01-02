@@ -129,7 +129,7 @@ final class ArenaTricks {
         }
 
         // the lake
-        s.blockNow(new Scene3D.Pose(), -185, -20, -95, 185, level, 95, 0xFFD8440A);
+        s.blockNow(new Scene3D.Pose(), -700, -20, -420, 700, level, 460, 0xFFD8440A);
         for (int i = 0; i < 16; i++) {
             double bx = luck(i, 30) * 320 - 160 + Math.sin(now / 900.0 + i) * 10;
             double bz = luck(i, 31) * 150 - 75;
@@ -811,7 +811,7 @@ final class ArenaTricks {
         } else if (which == 1) { // a rock island in a lava lake
             s.sky(x, y, w, h, 0xFF1A0503, 0xFFB83A10, 0);
             s.skyline(x, y + (int) (h * 0.46), w, 0xFF2A0A06, 0, 38, false);
-            s.blockNow(new Scene3D.Pose(), -320, -16, -170, 320, -14, 170, 0xFFE85A08);
+            s.blockNow(new Scene3D.Pose(), -700, -16, -420, 700, -14, 460, 0xFFE85A08);
             floor(190, 100, 0xFF3C2C2A, 0xFF1E1412);
             for (int k = 0; k < 14; k++) { // glowing cracks and bubbles
                 double px = luck(k, 940) * 340 - 170, pz = luck(k, 941) * 170 - 85;

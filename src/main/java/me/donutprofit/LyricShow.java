@@ -47,6 +47,12 @@ final class LyricShow {
         return songPace;
     }
 
+    /** How many letters of a word on its own are lit, age milliseconds after it came; next is the gap. */
+    private static double sung(String word, long age, long next, double pace) {
+        double span = Math.max(120, Math.min(word.length() * pace * 1.1, next * 0.9));
+        return Math.max(0, Math.min(word.length(), age / span * word.length()));
+    }
+
     private static float[] middle(Area a, int count, long seed) {
         if (Settings.lyricArea == LyricWords.MY_SPOT) return new float[]{a.spotX, a.spotY};
         float[] f = LyricWords.spot(Settings.lyricArea, count, seed);
@@ -147,21 +153,27 @@ final class LyricShow {
         boolean going = gone || leaving >= 0;
         int mode = Settings.lyricMode;
 
+        double[] lit = LyricWords.lit(words, start, LyricWords.span(words, start, lineEnd(lines, i), pace(lines)), time);
         if (mode == LyricWords.LINE) {
             List<List<Placed>> rows = rows(font, words, room, scale, false);
             float y = mid[1] - (rows.size() - 1) * 6 * scale;
             for (List<Placed> row : rows) {
                 StringBuilder text = new StringBuilder();
-                for (Placed w : row) text.append(text.length() > 0 ? " " : "").append(w.text());
+                double along = 0;
+                for (int r = 0; r < row.size(); r++) {
+                    Placed w = row.get(r);
+                    text.append(text.length() > 0 ? " " : "").append(w.text());
+                    along += lit[w.index()];
+                    if (r + 1 < row.size() && lit[w.index()] >= w.text().length()) along += 1;
+                }
                 Lyrics.line(g, font, text.toString(), mid[0], y, (int) room, scale,
                         going ? Settings.lyricOut : Settings.lyricIn, going ? p : (time - start) / (float) IN, going,
-                        Lyrics.colour(), Settings.lyricGlow, 0);
+                        Lyrics.colour(), Settings.lyricGlow, 0, along);
                 y += 12 * scale;
             }
             return;
         }
 
-        double[] lit = LyricWords.lit(words, start, LyricWords.span(words, start, lineEnd(lines, i), pace(lines)), time);
         for (Placed w : place(font, words, mid[0], mid[1], room, scale)) {
             int k = w.index();
             float tilt = tilt(start, k);
@@ -170,16 +182,13 @@ final class LyricShow {
             float move = going ? p : age / (float) IN;
             float x = w.x(), y = w.y(), size = scale;
             int colour = Lyrics.colour();
+            double letters = sung(w.text(), age, (k + 1 < at.length ? at[k + 1] : lineEnd(lines, i)) - at[k], pace(lines));
             if (mode == LyricWords.KARAOKE) {
+                letters = lit[k];
                 if (!going) {
                     anim = Settings.lyricIn;
                     move = (time - start) / (float) IN;
-                    if (lit[k] > 0 && lit[k] < w.text().length()) { // being sung: fills as it goes
-                        Lyrics.fill(g, font, w.text(), x, y, (int) room, size * 1.22F, lit[k], colour,
-                                Settings.lyricGlow);
-                        continue;
-                    }
-                    colour = lit[k] <= 0 ? 0x8A8A8A : 0xFFFFFF;
+                    if (lit[k] > 0 && lit[k] < w.text().length()) size *= 1.22F; // the one being sung
                 }
             } else if (mode == LyricWords.FLY) {
                 if (!going) { // from all sides, meeting in their places
@@ -194,7 +203,7 @@ final class LyricShow {
             } else if (age < 0) {
                 continue; // not sung yet
             }
-            Lyrics.line(g, font, w.text(), x, y, (int) room, size, anim, move, going, colour, Settings.lyricGlow, tilt);
+            Lyrics.line(g, font, w.text(), x, y, (int) room, size, anim, move, going, colour, Settings.lyricGlow, tilt, letters);
         }
     }
 
@@ -239,7 +248,8 @@ final class LyricShow {
                 Lyrics.line(g, font, words[k], mid[0], mid[1], (int) room(a, mid[0], a.w * 0.8F), size,
                         going ? Settings.lyricOut : Settings.lyricIn,
                         going ? (age - end) / (float) OUT : age / (float) IN, going, Lyrics.colour(),
-                        Settings.lyricGlow, tilt(seed, k));
+                        Settings.lyricGlow, tilt(seed, k),
+                        sung(words[k], age, (k + 1 < at.length ? at[k + 1] : lineEnd(lines, i)) - at[k], pace(lines)));
             }
         }
     }
@@ -328,7 +338,8 @@ final class LyricShow {
                 Lyrics.line(g, font, words[k], mid[0], y, (int) room(a, mid[0], a.w * 0.8F), size,
                         shown == 0 ? Settings.lyricIn : 0, shown == 0 ? age / (float) IN : 1, false,
                         shown == 0 ? Lyrics.colour() : shown == 1 ? 0xDDDDDD : shown == 2 ? 0xAAAAAA : 0x777777,
-                        Settings.lyricGlow && shown == 0, tilt(lines.get(i).at(), k));
+                        Settings.lyricGlow && shown == 0, tilt(lines.get(i).at(), k),
+                        sung(words[k], age, (k + 1 < at.length ? at[k + 1] : lineEnd(lines, i)) - at[k], pace(lines)));
                 shown++;
             }
         }

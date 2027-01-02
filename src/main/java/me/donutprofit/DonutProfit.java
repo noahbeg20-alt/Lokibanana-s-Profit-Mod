@@ -3,6 +3,7 @@ package me.donutprofit;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -95,6 +96,8 @@ public class DonutProfit implements ClientModInitializer {
                 "key.donutprofit.graph", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K,
                 category));
 
+        KeyMapping emote = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+                "key.donutprofit.emotes", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_ALT, category));
         KeyMapping skip = KeyBindingHelper.registerKeyBinding(new KeyMapping(
                 "key.donutprofit.song_next", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT, category));
         KeyMapping back = KeyBindingHelper.registerKeyBinding(new KeyMapping(
@@ -107,6 +110,10 @@ public class DonutProfit implements ClientModInitializer {
             while (back.consumeClick()) Music.send("prev");
             while (pause.consumeClick()) Music.send("toggle");
             while (key.consumeClick()) openGraph = true;
+            while (emote.consumeClick()) {
+                if (mc.screen == null && mc.player != null) mc.setScreen(new EmoteScreen(emote));
+            }
+            Emotes.tick(mc);
             while (plus.consumeClick()) {
                 Settings.streak++;
                 Settings.save();
@@ -128,6 +135,8 @@ public class DonutProfit implements ClientModInitializer {
             Auctions.tick();
             AuctionHost.tick();
         });
+
+        ClientSendMessageEvents.ALLOW_COMMAND.register(DonutProfit::payGuard);
 
         ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
             receive(message, overlay);
@@ -178,6 +187,37 @@ public class DonutProfit implements ClientModInitializer {
                                     l -> c.getSource().sendFeedback(Component.literal("{" + l + "}")));
                             return 1;
                         }))));
+    }
+
+    private static final java.util.regex.Pattern PAY = java.util.regex.Pattern.compile(
+            "\\s*pay\\s+(\\S+)\\s+\\$?(\\d[\\d,]*(?:\\.\\d+)?|\\.\\d+)\\s*([kmbt]?)\\s*",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static String guarded = "";
+    private static long guardedAt;
+
+    /** PayGuard: a big /pay is held back until you send the very same one again within 10 seconds. */
+    static boolean payGuard(String command) {
+        java.util.regex.Matcher m = PAY.matcher(command);
+        if (Settings.payGuard <= 0 || !m.matches()) return true;
+        double amount = Double.parseDouble(m.group(2).replace(",", ""));
+        int unit = "kmbt".indexOf(m.group(3).toLowerCase(java.util.Locale.ROOT));
+        if (!m.group(3).isEmpty()) amount *= Math.pow(1000, unit + 1);
+        if (amount < Settings.payGuard * 1e6) return true;
+        String same = command.trim().toLowerCase(java.util.Locale.ROOT);
+        long now = System.currentTimeMillis();
+        if (same.equals(guarded) && now - guardedAt < 10_000) {
+            guarded = "";
+            return true;
+        }
+        guarded = same;
+        guardedAt = now;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null) {
+            mc.player.displayClientMessage(Component.literal("§c§lPayGuard §fstopped: you are about to pay §e"
+                    + m.group(1) + " §a$" + m.group(2) + m.group(3).toUpperCase(java.util.Locale.ROOT)
+                    + "§f. Send the same command again within 10s to pay."), false);
+        }
+        return false;
     }
 
     private static History history(Minecraft mc) {
@@ -281,7 +321,7 @@ public class DonutProfit implements ClientModInitializer {
     }
 
     private static final Identifier GLOW_SHEET =
-            Identifier.fromNamespaceAndPath("donutprofit", "textures/gui/skins.png");
+            Identifier.fromNamespaceAndPath("donutprofit", "textures/gui/glow.png");
 
     /** A soft round light, kept in a spare corner of the skins sheet, stretched round the card's edge. */
     private static void glow(GuiGraphics g, int w, int h, int r, int color) {
@@ -289,8 +329,8 @@ public class DonutProfit implements ClientModInitializer {
         int[] us = {0, 64, 65}, sizes = {64, 1, 63};
         for (int i = 0; i < 3; i++) {
             for (int j = 0; j < 3; j++) {
-                g.blit(RenderPipelines.GUI_TEXTURED, GLOW_SHEET, xs[i], ys[j], 1024 + us[i], 1728 + us[j],
-                        xs[i + 1] - xs[i], ys[j + 1] - ys[j], sizes[i], sizes[j], 2048, 1872, color);
+                g.blit(RenderPipelines.GUI_TEXTURED, GLOW_SHEET, xs[i], ys[j], us[i], us[j],
+                        xs[i + 1] - xs[i], ys[j + 1] - ys[j], sizes[i], sizes[j], 128, 128, color);
             }
         }
     }
@@ -331,11 +371,11 @@ public class DonutProfit implements ClientModInitializer {
         glow(g, w, h, 13, (int) (215 * breathe) << 24 | light); // tight and bright
         Ui.round(g, 0, 0, w, h, 0xB0101214);
         Ui.outline(g, 0, 0, w, h, 0xC0000000 | light);
-        for (int i = 0; i < (streakSide && StreakCard.plain() ? 0 : 15); i++) { // falling lines
+        for (int i = 0; i < 15; i++) { // falling lines
             int rx = 3 + (i * 47 + 5) % (w - 6);
             int ry = (int) ((time / (5 + i % 4 * 2) + i * 29L) % (h + 8)) - 6;
             int from = Math.max(2, ry), to = Math.min(h - 2, ry + 5);
-            if (to > from) g.fill(rx, from, rx + 1, to, 0x60FFFFFF);
+            if (to > from) g.fill(rx, from, rx + 1, to, 0x80FFFFFF);
         }
         g.enableScissor(1, 1, w - 1, h - 1); // the words leave inside the box, not over the top of it
         g.pose().pushMatrix();

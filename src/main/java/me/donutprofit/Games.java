@@ -15,7 +15,7 @@ import java.util.*;
  * and the animation only reveals it.
  */
 final class Games {
-    static final String[] NAMES = {"Wheel", "Case", "Slots", "Race", "Knockout",
+    static final String[] NAMES = {"Wheel", "Case", "Slots", "Horses", "Knockout",
             "Spotlight", "Rockets", "Lava", "Claw", "Lottery",
             "Bomb", "Meteors", "Balloons", "Lightning", "Sumo", "Plinko", "Shark", "UFO",
             "Anvils", "Tornado", "Freeze", "Laser", "Climb", "Cards",
@@ -52,7 +52,7 @@ final class Games {
             "entity.generic.splash", "block.beacon.activate",
             "block.anvil.land", "entity.phantom.flap", "block.glass.break", "block.beacon.deactivate",
             "block.note_block.flute", "item.book.page_turn",
-            "block.note_block.bass", "block.note_block.basedrum", "block.note_block.basedrum", "block.note_block.bit", "block.note_block.cow_bell", "block.note_block.snare", "block.note_block.harp", "block.note_block.basedrum", "block.note_block.chime", "block.chain.place", "block.note_block.basedrum", "block.note_block.hat", "block.note_block.bell",
+            "block.note_block.bass", "block.note_block.basedrum", "block.note_block.basedrum", "block.note_block.bit", "block.note_block.cow_bell", "block.note_block.snare", "block.note_block.harp", "block.note_block.basedrum", "block.note_block.chime", "block.chain.place", "block.note_block.basedrum", "block.note_block.hat", "block.note_block.hat",
             "block.note_block.bass", "block.note_block.flute", "block.sand.place", "block.note_block.pling", "block.note_block.xylophone", "block.note_block.didgeridoo", "block.note_block.guitar", "block.note_block.flute", "block.note_block.iron_xylophone", "block.note_block.banjo", "block.note_block.basedrum", "block.note_block.cow_bell", "block.note_block.chime",
             "block.note_block.basedrum", "block.note_block.basedrum", "block.note_block.didgeridoo"};
     private record Splat(int x, int y, long at, int key) {}
@@ -68,10 +68,10 @@ final class Games {
     }
 
     private static void sound(String id, float pitch, float volume) {
-        if (!Settings.sound) return;
+        if (!Settings.sound || Settings.gameVolume <= 0) return;
         Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(
                 SoundEvent.createVariableRangeEvent(Identifier.withDefaultNamespace(id)), pitch,
-                volume * Settings.volume / 100F));
+                volume * Settings.gameVolume / 100F));
     }
 
     private static void later(int ms, String id, float pitch, float volume) {
@@ -88,7 +88,6 @@ final class Games {
         later(180, "block.honey_block.break", 0.6F, 1F);
         later(320, "entity.slime.attack", 0.5F, 0.8F);
         later(450, "entity.player.death", low, 1F);
-        later(800, "block.bell.use", 0.5F, 0.45F);
     }
 
     /** The noise under a game: a heartbeat that races towards the end, and things going on around. */
@@ -126,30 +125,30 @@ final class Games {
             outName = Arena.names.get(key);
             outAt = now;
         }
-        if (Settings.blood && SPLATS.size() < 80) SPLATS.add(new Splat(x, y, now, key));
+        if (Settings.blood && SPLATS.size() < 20) SPLATS.add(new Splat(x, y, now, key));
     }
 
     private static void blood(GuiGraphics g, int x, int y) {
         if (!Settings.blood) return;
         for (Splat s : SPLATS) {
             double age = (System.currentTimeMillis() - s.at) / 1000.0, t = Math.min(0.9, age);
-            int fade = (int) (255 * Math.max(0, Math.min(1, 2.2 - age)));
+            int fade = (int) (255 * Math.max(0, Math.min(1, 1.5 - age)));
             if (fade < 8) continue;
             g.pose().pushMatrix(); // the blood shrinks and grows with the viewer's zoom
             g.pose().translate(x + s.x, y + s.y);
-            float size0 = (float) Math.min(1.5, Arena.viewZoom);
+            float size0 = (float) Math.min(1, Arena.viewZoom) * 0.75F;
             g.pose().scale(size0, size0);
             int px = 0, py = 0;
             int dark = (fade * 3 / 4) << 24 | 0x700000, bright = fade << 24 | 0xA80000;
             g.fill(px - 5, py - 2, px + 6, py + 3, dark);
             g.fill(px - 2, py - 5, px + 3, py + 6, dark);
-            for (int d = -3; d <= 3; d += 3) g.fill(px + d, py + 3, px + d + 1, py + 5 + (int) (t * (12 + d * 2)), dark);
+            for (int d = -3; d <= 3; d += 3) g.fill(px + d, py + 3, px + d + 1, py + 5 + (int) (t * (6 + d)), dark);
             Random r = new Random(s.key * 31L + 7);
-            for (int i = 0; i < 26; i++) {
-                double angle = r.nextDouble() * Math.PI * 2, speed = 18 + r.nextDouble() * 55;
+            for (int i = 0; i < 14; i++) {
+                double angle = r.nextDouble() * Math.PI * 2, speed = 8 + r.nextDouble() * 22;
                 int dx = px + (int) (Math.cos(angle) * speed * t);
-                int dy = py + (int) (Math.sin(angle) * speed * t + 55 * t * t);
-                int size = 1 + r.nextInt(3);
+                int dy = py + (int) (Math.sin(angle) * speed * t + 24 * t * t);
+                int size = 1 + r.nextInt(2);
                 g.fill(dx, dy, dx + size, dy + size, i % 3 == 0 ? dark : bright);
             }
             g.pose().popMatrix();
@@ -173,7 +172,6 @@ final class Games {
 
     static void ko() {
         sound("entity.player.attack.knockback", 0.7F);
-        sound("block.note_block.bell", 1.8F);
     }
 
     static boolean playing() {
@@ -204,7 +202,7 @@ final class Games {
         testing = test;
         game = which;
         length = (Settings.gameLength > 0 ? Settings.gameLength : Arena.SECONDS[which]) * 1000L;
-        sound("block.note_block.bell", 1F);
+        sound("block.note_block.basedrum", 0.6F);
         revealed = false;
         startAt = System.currentTimeMillis() + INTRO;
         if (!testing) Giveaway.winner = null; // keep it off the screen box until the reveal
@@ -242,7 +240,6 @@ final class Games {
             revealed = true;
             revealedAt = System.currentTimeMillis();
             if (!testing) Giveaway.reveal(names.get(winner));
-            Sounds.play();
             sound("entity.player.levelup", 1F);
         }
     }
@@ -280,9 +277,6 @@ final class Games {
         g.enableScissor(x, y, x + w, y + h);
         g.fillGradient(x + 1, y + 1, x + w - 1, y + h - 1, 0xFF1B2140, 0xFF07080E);
         Arena.draw(g, x, y, w, h, game, names, winner, seed, p, done);
-        if (revealed) {
-            for (int i = 0; i < 6; i++) splat(-1 - i, w / 2 + (i % 3 - 1) * 110, h - 18 - (i / 3) * 90);
-        }
         blood(g, x, y);
         banner(g, font, x, y, w, h);
         if (!revealed && now >= startAt && p < 0.06) { // GO!

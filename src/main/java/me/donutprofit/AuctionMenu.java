@@ -135,7 +135,13 @@ final class AuctionMenu {
         for (int i = 0; i < 4; i++) {
             int fx = x + i * (field + 3);
             g.drawString(font, labels[i], fx, y + 45, Ui.DIM);
-            m.button(g, fx, y + 55, field, values[i], false, edit[i]);
+            if (i == 0) { // one less, the number, one more: what it's worth follows along
+                m.button(g, fx, y + 55, 13, "-", false, () -> amount(AuctionHost.amount - 1));
+                m.button(g, fx + 14, y + 55, field - 28, values[i], false, edit[i]);
+                m.button(g, fx + field - 13, y + 55, 13, "+", false, () -> amount(AuctionHost.amount + 1));
+            } else {
+                m.button(g, fx, y + 55, field, values[i], false, edit[i]);
+            }
         }
 
         int[] times = {30, 60, 120, 180, 300, 600, 900};
@@ -157,6 +163,11 @@ final class AuctionMenu {
         if (showPresets) presets(m, g, font, x, top, lw, bottom);
         else grid(m, g, font, x, top, lw, bottom, mouseX, mouseY);
         side(m, g, font, x + lw + 4, y, 100);
+    }
+
+    private static void amount(int v) {
+        AuctionHost.amount = Math.clamp(v, 1, 100_000);
+        AuctionHost.save();
     }
 
     private static void grid(MenuScreen m, GuiGraphics g, Font font, int x, int y, int w, int bottom, int mouseX,

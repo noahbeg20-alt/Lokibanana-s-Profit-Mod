@@ -90,6 +90,7 @@ final class Giveaway {
         if (Minecraft.getInstance().screen instanceof HudScreen) return; // the editor draws its own
         int[] b = box(g.guiWidth(), g.guiHeight());
         draw(g, b[0], b[1]);
+        feed(g, b[0], b[1]);
     }
 
     /** Left, top, width and height of the giveaway box: where it was dragged, or its corner. */
@@ -109,7 +110,7 @@ final class Giveaway {
     static int[] size() {
         return switch (Settings.giveawayStyle) {
             case 4 -> new int[]{156, 72};
-            case 5 -> new int[]{176, 86};
+            case 5 -> new int[]{176, 54};
             case 6 -> new int[]{170, 64};
             case 7 -> new int[]{150, 82};
             case 8 -> new int[]{160, 68};
@@ -147,6 +148,73 @@ final class Giveaway {
         g.pose().translate(cx - font.width(text) * s / 2F, y);
         g.pose().scale(s, s);
         g.drawString(font, text, 0, 0, color);
+        g.pose().popMatrix();
+    }
+
+    private static int seen;
+    private static long joinedAt;
+
+    /**
+     * The latest people in, in small boxes under the card. Nobody in means nothing there. A new name takes the
+     * first box and everyone else slides along one, until they drop off after the last.
+     */
+    static void feed(GuiGraphics g, int x, int y) {
+        int count = entries.size();
+        long now = System.currentTimeMillis();
+        if (count != seen) {
+            if (count > seen) joinedAt = now;
+            seen = count;
+        }
+        if (count == 0) return;
+        int[] size = size();
+        int wide = (size[0] - 2) / 2, top = y + size[1] + 4;
+        double t = Math.min(1, (now - joinedAt) / 300.0);
+        t = t * t * (3 - 2 * t);
+        List<String> all = new ArrayList<>(entries.values());
+        int accent = CARD[Settings.giveawayColor][0];
+        // one more than fits, so the one leaving can be seen fading away
+        for (int i = t < 1 ? 4 : 3; i >= 0; i--) {
+            int at = count - 1 - i;
+            if (at < 0) continue;
+            int from = Math.max(0, i - 1);
+            double bx = x + (from % 2) * (wide + 2), by = top + (from / 2) * 20;
+            double tx = x + (i % 2) * (wide + 2), ty = top + (i / 2) * 20;
+            if (i == 0) by = top - 8; // the newest drops in from under the card
+            double alpha = i == 0 ? t : i == 4 ? 1 - t : 1;
+            joinBox(g, (float) (bx + (tx - bx) * t), (float) (by + (ty - by) * t), wide, all.get(at), at + 1,
+                    accent, alpha);
+        }
+    }
+
+    private static void joinBox(GuiGraphics g, float x, float y, int w, String name, int number, int accent,
+                                double alpha) {
+        int a = (int) (255 * alpha);
+        if (a < 8) return;
+        var font = Minecraft.getInstance().font;
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        Ui.round(g, 0, 0, w, 18, (int) (a * 0.9) << 24 | 0x121016);
+        g.fill(0, 4, 1, 14, a << 24 | accent & 0xFFFFFF);
+        var skin = Popups.skinOf(Minecraft.getInstance(), name).body().texturePath();
+        if (a > 128) {
+            g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, skin, 4, 4, 8, 8, 10, 10, 8, 8, 64, 64);
+            g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, skin, 4, 4, 40, 8, 10, 10, 8, 8, 64, 64);
+        }
+        String no = "#" + number;
+        float small = 0.75F;
+        small(g, font, no, w - 4 - font.width(no) * small, 3.5F, small, a << 24 | 0xFFE23A);
+        float room = w - 24 - font.width(no) * small;
+        small(g, font, name, 17, 3.5F, Math.min(small, room / Math.max(1, font.width(name))), a << 24 | 0xFFFFFF);
+        small(g, font, "has joined", 17, 10.5F, 0.55F, a << 24 | 0x9CA0B0);
+        g.pose().popMatrix();
+    }
+
+    private static void small(GuiGraphics g, net.minecraft.client.gui.Font font, String text, float x, float y,
+                              float scale, int color) {
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(scale, scale);
+        g.drawString(font, text, 0, 0, color, false);
         g.pose().popMatrix();
     }
 
@@ -188,7 +256,7 @@ final class Giveaway {
         fit(g, font, "Entries: " + entries.size(), x + w / 2F, y + 48, 1F, w - 8, Ui.DIM);
     }
 
-    /** Big title, a pill with what to type, the count and time down the side, and the latest people in. */
+    /** Big title, a pill with what to type, and the count and time down the side. */
     private static void showcase(GuiGraphics g, net.minecraft.client.gui.Font font, int x, int y) {
         int[] c = CARD[Settings.giveawayColor];
         int w = 176, top = 54;
@@ -204,23 +272,6 @@ final class Giveaway {
         fit(g, font, String.valueOf(entries.size()), x + 153, y + 7, 1.8F, 40, 0xFF55FF77);
         fit(g, font, "joined", x + 153, y + 25, 0.9F, 40, 0xFFE0E0E0);
         fit(g, font, clock(), x + 153, y + 38, 1.2F, 40, 0xFFFFD23F);
-        List<String> all = new ArrayList<>(entries.values());
-        for (int i = 0; i < 4; i++) { // the newest first
-            int bx = x + (i % 2) * 89, by = y + top + 3 + (i / 2) * 15, at = all.size() - 1 - i;
-            Ui.round(g, bx, by, 87, 13, 0xF0121016);
-            g.fill(bx, by + 2, bx + 1, by + 11, c[0]);
-            if (at < 0) {
-                g.drawString(font, "...", bx + 6, by + 2, 0xFF606470);
-                continue;
-            }
-            var skin = Popups.skinOf(Minecraft.getInstance(), all.get(at)).body().texturePath();
-            g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, skin, bx + 3, by + 2, 8, 8, 9, 9, 8, 8, 64, 64);
-            g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, skin, bx + 3, by + 2, 40, 8, 9, 9, 8, 8, 64, 64);
-            String number = "#" + (at + 1);
-            g.drawString(font, number, bx + 84 - font.width(number), by + 3, c[1]);
-            g.drawString(font, font.plainSubstrByWidth(all.get(at), 69 - font.width(number)), bx + 15, by + 3,
-                    0xFFFFFFFF);
-        }
     }
 
     /** A raffle ticket: notched edges and a tear-off stub with the count. */

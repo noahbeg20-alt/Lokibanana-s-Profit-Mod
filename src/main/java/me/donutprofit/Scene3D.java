@@ -70,10 +70,17 @@ final class Scene3D {
         }
     }
 
+    // painted surfaces: eight kinds of ground and material, four across
+    private static final Identifier MATS = Identifier.fromNamespaceAndPath("donutprofit", "textures/gui/mats.png");
+    private static final Identifier CLOUDS = Identifier.fromNamespaceAndPath("donutprofit", "textures/gui/clouds.png");
+    private static final Identifier HILLS = Identifier.fromNamespaceAndPath("donutprofit", "textures/gui/hills.png");
+    private static final double[] MEAN = {0.80, 0.86, 0.79, 0.80, 0.93, 0.76, 0.86, 0.80};
+
     private record Item(double depth, Runnable draw) {}
-    private record Label(String text, double[] at, int color, boolean warn) {}
+    private record Label(String text, double[] at, int color, boolean warn, int rank) {}
 
     private final GuiGraphics g;
+    private int left, right, foot; // the picture the sky was last drawn over
     private final double screenX, screenY;
     private double cosY, sinY, cosP, sinP, zoom, lookX, lookY, lookZ;
     private int figures; // players in this picture
@@ -155,12 +162,12 @@ final class Scene3D {
                 if (away > 0) base = color & 0xFF000000 | mixed(base, haze, away) & 0xFFFFFF;
             }
             boolean upright = len > 0 && Math.abs(ny) / len < 0.5; // walls darken towards the ground
-            g.fillGradient(0, 0, w, h, shade(base, 1), shade(base, upright ? 0.72 : 0.9));
-            if (color >>> 24 == 255) {
-                if (Math.abs(uy) + Math.abs(ux) > 8 && Math.abs(vx) + Math.abs(vy) > 8) {
-                    g.fill(0, 0, w, 2, 0x1CFFF4DC);
-                }
-                if (area > 1600) grain(a, (int) Math.min(8, area / 700), color);
+            double long1 = Math.sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+            double long2 = Math.sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+            if (color >>> 24 == 255 && area > 40 && long1 > 5 && long2 > 5) {
+                surface(a, base, upright, long1, long2, w, h);
+            } else {
+                g.fillGradient(0, 0, w, h, shade(base, 1), shade(base, upright ? 0.72 : 0.9));
             }
         } else { // darken the picture itself, so see-through pixels stay clear
             int red = (int) (255 * Math.min(1, 0.62 + 0.42 * sun)), green = (int) (255 * Math.min(1, 0.62 + 0.38 * sun));
@@ -171,6 +178,35 @@ final class Scene3D {
         g.pose().popMatrix();
     }
 
+    /** Which painted surface a colour is most like. */
+    private static int material(int color, boolean upright) {
+        int r = color >> 16 & 255, gr = color >> 8 & 255, b = color & 255;
+        int high = Math.max(r, Math.max(gr, b)), low = Math.min(r, Math.min(gr, b));
+        if (b > 90 && b > r * 1.6 && b > gr * 1.05) return upright ? 6 : 5;
+        if (gr > r * 1.12 && gr > b * 1.15) return 0;
+        if (r > 200 && gr > 210 && b > 225) return 4;
+        if (r > 165 && gr > 125 && b < gr - 28) return 1;
+        if (r > gr + 22 && gr > b + 6 && r <= 200) return 2;
+        if (high - low < 46) return upright && high < 200 && high > 60 ? 7 : 3;
+        return 6;
+    }
+
+    /** A face painted with its material, tinted to its colour, darker towards the foot of a wall. */
+    private void surface(double[] at, int color, boolean upright, double wide, double tall, int w, int h) {
+        int kind = material(color, upright);
+        int rw = (int) Math.max(24, Math.min(256, wide * 1.5)), rh = (int) Math.max(24, Math.min(256, tall * 1.5));
+        int seed = (int) (at[0] * 31) * 73856093 ^ (int) (at[1] * 31) * 19349663 ^ (int) (at[2] * 31) * 83492791;
+        int drift = kind == 5 ? (int) (System.currentTimeMillis() / 70 % 256) : 0;
+        int u = kind % 4 * 256 + Math.floorMod((seed >>> 8) + drift, 257 - rw);
+        int v = kind / 4 * 256 + Math.floorMod(seed >>> 17, 257 - rh);
+        double lift = 1 / MEAN[kind];
+        int red = (int) Math.min(255, (color >> 16 & 255) * lift), green = (int) Math.min(255, (color >> 8 & 255) * lift);
+        int blue = (int) Math.min(255, (color & 255) * lift);
+        g.blit(RenderPipelines.GUI_TEXTURED, MATS, 0, 0, u, v, w, h, rw, rh, 1024, 512,
+                0xFF000000 | red << 16 | green << 8 | blue);
+        if (upright) g.fillGradient(0, 0, w, h, 0x00000000, 0x55000000);
+    }
+
     private static boolean isBlood(int color) {
         return (color >> 16 & 255) >= 0x50 && (color >> 8 & 255) <= 0x10 && (color & 255) <= 0x10;
     }
@@ -179,28 +215,10 @@ final class Scene3D {
     private static int natural(int color, double sun) {
         double r = color >> 16 & 255, gr = color >> 8 & 255, b = color & 255;
         double grey = r * 0.3 + gr * 0.55 + b * 0.15;
-        r = (r * 0.86 + grey * 0.14) * (0.64 + 0.42 * sun);
-        gr = (gr * 0.86 + grey * 0.14) * (0.65 + 0.37 * sun);
-        b = (b * 0.86 + grey * 0.14) * (0.75 + 0.24 * sun);
+        r = (r * 0.78 + grey * 0.22) * (0.80 + 0.28 * sun);
+        gr = (gr * 0.78 + grey * 0.22) * (0.79 + 0.24 * sun);
+        b = (b * 0.78 + grey * 0.22) * (0.84 + 0.15 * sun);
         return color & 0xFF000000 | (int) Math.min(255, r) << 16 | (int) Math.min(255, gr) << 8 | (int) Math.min(255, b);
-    }
-
-    /** Flecks that make a big surface look like something real, and moving glints on water. */
-    private void grain(double[] at, int count, int color) {
-        int seed = (int) (at[0] * 31) * 73856093 ^ (int) (at[1] * 31) * 19349663 ^ (int) (at[2] * 31) * 83492791;
-        int red = color >> 16 & 255, green = color >> 8 & 255, blue = color & 255;
-        boolean water = blue > 90 && blue > red * 1.6 && blue > green * 1.05;
-        int drift = water ? (int) (System.currentTimeMillis() / 90 % 64) : 0;
-        for (int i = 0; i < count; i++) {
-            seed = seed * 1103515245 + 12345;
-            int px = Math.floorMod((seed >>> 8) + drift, 56), py = seed >>> 17 & 63;
-            int wide = 2 + (seed >>> 4 & 5);
-            if (water) {
-                g.fill(px, py % 63, px + wide + 3, py % 63 + 1, 0x48D8F0FF);
-            } else {
-                g.fill(px, py % 62, px + wide, py % 62 + 2, (i & 1) == 0 ? 0x22000000 : 0x14FFFFFF);
-            }
-        }
     }
 
     private static int shade(int color, double light) {
@@ -237,12 +255,17 @@ final class Scene3D {
     }
 
     void label(String text, double x, double y, double z, int color) {
-        labels.add(new Label(text, project(x, y, z), color, false));
+        labels.add(new Label(text, project(x, y, z), color, false, 0));
+    }
+
+    /** A race tag: 1 is gold with a crown, 2 and 3 carry their number, 0 is just the name. */
+    void ranked(String text, double x, double y, double z, int rank) {
+        labels.add(new Label(text, project(x, y, z), 0xFFFFFFFF, false, rank));
     }
 
     /** A name with a yellow warning sign beside it, for someone who is injured. */
     void warning(String text, double x, double y, double z, int color) {
-        labels.add(new Label(text, project(x, y, z), color, true));
+        labels.add(new Label(text, project(x, y, z), color, true, 0));
     }
 
     /** Draws everything that is waiting, far things first, then the names on top. */
@@ -253,12 +276,31 @@ final class Scene3D {
         items.sort(Comparator.comparingDouble(Item::depth));
         for (Item i : items) i.draw.run();
         items.clear();
+        if (right > left) { // the ground falls into a little shadow nearest you
+            g.fillGradient(left, foot - 46, right, foot, 0x00000000, 0x40000000);
+            right = left;
+        }
         Font font = Minecraft.getInstance().font;
         for (Label l : labels) {
             g.pose().pushMatrix();
             g.pose().translate((float) l.at[0], (float) l.at[1] - 5);
             g.pose().scale(0.5F, 0.5F);
-            g.drawCenteredString(font, l.text, 0, 0, l.color);
+            int half0 = font.width(l.text) / 2;
+            int back = l.rank == 1 ? 0xF0FFCE28 : 0x90000000; // a see-through black box behind the name
+            int left = -half0 - 3 - (l.rank > 0 ? 11 : 0);
+            g.fill(left, -2, half0 + 4, 10, back);
+            g.fill(left + 1, -3, half0 + 3, -2, back);
+            g.fill(left + 1, 10, half0 + 3, 11, back);
+            if (l.rank > 0) {
+                int badge = l.rank == 1 ? 0xFF3A2A00 : l.rank == 2 ? 0xFFD8DCE8 : 0xFFE09050;
+                g.fill(left + 1, -1, left + 10, 9, badge);
+                g.drawString(font, String.valueOf(l.rank), left + 3, 0, l.rank == 1 ? 0xFFFFE27A : 0xFF17181C, false);
+            }
+            if (l.rank == 1) { // the crown
+                for (int k = -1; k <= 1; k++) g.fill(k * 6 - 2, -13 + Math.abs(k) * 2, k * 6 + 2, -8, 0xFFFFCE28);
+                g.fill(-8, -9, 8, -5, 0xFFFFCE28);
+            }
+            g.drawString(font, l.text, -half0, 0, l.rank == 1 ? 0xFF1A1400 : l.color, false);
             if (l.warn) {
                 int mid = -font.width(l.text) / 2 - 11;
                 for (int row = 0; row < 14; row++) { // dark rim, then the yellow triangle
@@ -613,11 +655,19 @@ final class Scene3D {
         }
     }
 
+    /** Set for every game that isn't out in space. */
+    static boolean daylight;
+
     /**
      * The sky behind a game. What is in it follows from its colours: a sun and clouds by day, a low sun
      * at dusk, a moon and stars at night.
      */
     void sky(int x, int y, int w, int h, int top, int bottom, int stars) {
+        if (daylight) { // the same clear blue day as the horse race
+            top = 0xFF4A7FC4;
+            bottom = 0xFFC3D6E8;
+            stars = 0;
+        }
         long now = System.currentTimeMillis();
         int horizon = y + h * 2 / 5;
         haze = mixed(bottom, top, 0.35);
@@ -639,23 +689,20 @@ final class Scene3D {
         if (day) orb(x + w - 48, y + 20, 9, 0xFFFFF8D0, 0x24FFF0A0);
         if (dusk) orb(x + w * 3 / 4, horizon - 10, 13, 0xFFFFE090, 0x28FF8030);
         if (day || dusk) {
-            int cloud = day ? 0xFFFFFF : 0xFFC0A0;
-            for (int i = 0; i < 6; i++) {
-                int cx = x + (int) ((i * 83 + now / (180.0 + i * 40)) % (w + 80)) - 40;
-                int cy = y + 10 + i * 29 % Math.max(1, h / 5), size = 12 + i * 7 % 14;
-                for (int puff = 1; puff < 6; puff++) { // many faint rounds make a soft cloud
-                    int px = cx + (puff - 3) * size / 3, r = Math.max(2, size / 2 - Math.abs(puff - 3) * size / 9);
-                    disc(px, cy - (puff * 5 % 3), r, 0x24000000 | cloud);
-                    g.fill(px - r / 2, cy - (puff * 5 % 3) - r + 1, px + r / 2, cy - (puff * 5 % 3), 0x30FFFFFF);
-                }
-            }
+            int drift = (int) (now / 240 % 1024);
+            g.blit(RenderPipelines.GUI_TEXTURED, CLOUDS, x + 1, y + 1, drift, 0, w - 2, horizon - y - 1, 560, 256,
+                    2048, 256, day ? 0xFFFFFFFF : 0xFFFFB89A);
         }
+        left = x + 1;
+        right = x + w - 1;
+        foot = y + h - 1;
         g.fillGradient(x + 1, horizon, x + w - 1, horizon + 22, 0x2CFFF0DC, 0x00FFF0DC); // haze on the horizon
         g.fillGradient(x + 1, horizon - 16, x + w - 1, horizon, bottom & 0x00FFFFFF, 0x50FFFFFF & (bottom | 0x202020) | 0x50000000);
     }
 
     /** Far-off mountains or a city along the horizon, in two layers so there is some distance to it. */
     void skyline(int x, int y, int w, int base, int color, int tall, boolean city) {
+        if (daylight) color = mixed(color, 0xFF9CC0EE, 0.68); // far off and sunlit
         int far = mixed(color, 0xFF8FA4C0, 0.35);
         if (city) {
             buildings(x + 9, y, w - 9, base - 6, far, tall, 11, false);
@@ -673,7 +720,7 @@ final class Scene3D {
             g.fill(left, y + top, right, y + base, color);
             g.fill(left, y + top, left + 1, y + base, mixed(color, 0xFFFFFFFF, 0.14)); // the lit edge
             if (roll > 0.6) g.fill(left + apart / 2 - 1, y + top - 5, left + apart / 2, y + top, color); // a mast
-            if (!windows) continue;
+            if (!windows || daylight) continue;
             for (int wy = top + 3; wy < base - 3; wy += 4) {
                 for (int wx = left + 3; wx < right - 2; wx += 4) {
                     if ((i * 7 + wy * 3 + wx) % 5 < 2) g.fill(wx, y + wy, wx + 2, y + wy + 2, 0x90FFE9A0);
@@ -683,13 +730,10 @@ final class Scene3D {
     }
 
     private void ridge(int x, int y, int w, int base, int color, int tall, double salt) {
-        for (int i = 0; i < w; i += 2) {
-            double rise = 0.55 + 0.26 * Math.sin(i / 29.0 + salt) + 0.13 * Math.sin(i / 11.0 + salt * 3)
-                    + 0.06 * Math.abs(Math.sin(i / 4.0 + salt));
-            int top = base - (int) (tall * rise), right = Math.min(x + w, x + i + 2);
-            g.fill(x + i, y + top, right, y + base, color);
-            g.fill(x + i, y + top, right, y + top + 2, mixed(color, 0xFFFFFFFF, rise > 0.8 ? 0.4 : 0.12)); // peaks catch light
-        }
+        int u = (int) (salt * 137) % 512;
+        int high = tall * 5 / 4;
+        int lift = mixed(color, 0xFFFFFFFF, 0.12);
+        g.blit(RenderPipelines.GUI_TEXTURED, HILLS, x, y + base - high, u, 0, w, high, 512, 128, 1024, 128, lift);
     }
 
     private static double light(int c) {

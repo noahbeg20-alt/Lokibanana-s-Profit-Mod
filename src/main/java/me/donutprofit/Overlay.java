@@ -165,19 +165,20 @@ final class AfkScreen extends Screen {
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
     }
 
-    /** The same picture drawn behind the menu, so changes show as they are made. */
+    /** Behind the menu: just the scene's colours. Drawing the whole moving picture there froze the game. */
     static void preview(GuiGraphics g, int w, int h) {
-        if (behindMenu == null) behindMenu = new AfkScreen(null);
-        behindMenu.width = w;
-        behindMenu.height = h;
-        behindMenu.endAt = System.currentTimeMillis() + Settings.afkSeconds * 1000L;
-        behindMenu.render(g, 0, 0, 0);
+        int[][] looks = {{0xFFFFB076, 0xFFFFE2A8, 0xFFE9C887}, {0xFF8FB4D8, 0xFFE8F2FA, 0xFFF0F6FC},
+                {0xFF03020E, 0xFF1C1040, 0xFF55586A}, {0xFF2E96EC, 0xFFC4ECFF, 0xFFF6DCA0},
+                {0xFF12041F, 0xFF3A0C58, 0xFF22063A}};
+        int[] c = looks[Settings.screenScene];
+        g.fillGradient(0, 0, w, h * 2 / 5, c[0], c[1]);
+        g.fill(0, h * 2 / 5, w, h, c[2]);
     }
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
-        // drawn in real screen pixels, not the big ones the menus use, so edges come out sharp
-        float k = Math.max(1F, (float) Minecraft.getInstance().getWindow().getGuiScale());
+        // drawn at the menus' own pixel size, which is many times cheaper than real screen pixels
+        float k = 1F; // at full screen resolution this was tens of thousands of shapes a frame
         int guiWide = width, guiHigh = height;
         width = Math.round(guiWide * k);
         height = Math.round(guiHigh * k);
@@ -366,14 +367,14 @@ final class AfkScreen extends Screen {
             below = above;
         }
         double tx = x + lean + sway, ty = tall;
-        for (int leaf = 0; leaf < 9; leaf++) {
-            double turn = leaf * Math.PI * 2 / 9 + 0.3 + x, dx = Math.cos(turn), dz = Math.sin(turn);
+        for (int leaf = 0; leaf < 7; leaf++) {
+            double turn = leaf * Math.PI * 2 / 7 + 0.3 + x, dx = Math.cos(turn), dz = Math.sin(turn);
             double droop = -9 + Math.sin(t * 1.7 + leaf + x) * 1.3 + (leaf % 2) * 4;
             int color = leaf % 3 == 0 ? 0xFF4DB955 : leaf % 3 == 1 ? 0xFF3A9C45 : 0xFF2C7F3A;
             int shaded = 0xFF000000 | (color >> 1 & 0x7F7F7F) + (color >> 2 & 0x3F3F3F);
             double[] last = scene.project(tx, ty, z);
-            for (int i = 1; i <= 7; i++) { // a curved spine with a pair of leaflets at every step
-                double q = i / 7.0, far = 25 * q, up = 11 * Math.sin(q * Math.PI) + droop * q * q;
+            for (int i = 1; i <= 5; i++) { // a curved spine with a pair of leaflets at every step
+                double q = i / 5.0, far = 25 * q, up = 11 * Math.sin(q * Math.PI) + droop * q * q;
                 double[] next = scene.project(tx + dx * far, ty + up, z + dz * far);
                 double broad = 7.5 * Math.sin((q * 0.85 + 0.08) * Math.PI);
                 for (int side = -1; side <= 1; side += 2) {
@@ -394,8 +395,8 @@ final class AfkScreen extends Screen {
 
     /** Specks of darker and lighter sand, so the ground isn't one flat colour. */
     private void grains(GuiGraphics g, Scene3D scene) {
-        for (int i = 0; i < 420; i++) {
-            double turn = i * 2.39996, out = 82 * Math.sqrt((i + 0.5) / 420);
+        for (int i = 0; i < 110; i++) {
+            double turn = i * 2.39996, out = 82 * Math.sqrt((i + 0.5) / 110);
             double[] c = scene.project(Math.cos(turn) * out, 0, Math.sin(turn) * out);
             if (eyeFar - c[2] < 35 || c[1] <= horizon + 2) continue;
             double big = (0.25 + i % 4 * 0.12) * lensF / (eyeFar - c[2]);
@@ -409,8 +410,8 @@ final class AfkScreen extends Screen {
         int from = (int) Math.max(0, Math.floor(Math.min(ay, Math.min(by, cy))));
         int to = (int) Math.min(height, Math.ceil(Math.max(ay, Math.max(by, cy))));
         double[][] p = {{ax, ay}, {bx, by}, {cx, cy}};
-        for (int row = from; row < to; row++) {
-            double y = row + 0.5, low = 1e9, high = -1e9;
+        for (int row = from; row < to; row += 2) { // two rows at a time
+            double y = row + 1, low = 1e9, high = -1e9;
             for (int i = 0; i < 3; i++) {
                 double[] a = p[i], b = p[(i + 1) % 3];
                 if ((a[1] <= y) == (b[1] <= y)) continue;
@@ -418,7 +419,7 @@ final class AfkScreen extends Screen {
                 low = Math.min(low, x);
                 high = Math.max(high, x);
             }
-            if (high > low) g.fill((int) Math.round(low), row, (int) Math.max(Math.round(high), Math.round(low) + 1), row + 1, color);
+            if (high > low) g.fill((int) Math.round(low), row, (int) Math.max(Math.round(high), Math.round(low) + 1), Math.min(row + 2, to), color);
         }
     }
 

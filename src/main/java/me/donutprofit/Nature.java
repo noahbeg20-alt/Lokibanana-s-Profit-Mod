@@ -171,6 +171,7 @@ public final class Nature {
             }
         }
         if (own && w == SNOW) scatter(mc, r, ParticleTypes.SNOWFLAKE, 24, 0.01, -0.04);
+        if (!own && w == SNOW) scatter(mc, r, ParticleTypes.SNOWFLAKE, 6, 0.01, -0.04); // thicker than the game's
         if (w == BLIZZARD) scatter(mc, r, ParticleTypes.SNOWFLAKE, own ? 60 : 30, 0.35, -0.08);
         if (w == PETALS) scatter(mc, r, ParticleTypes.CHERRY_LEAVES, 8, 0, 0);
         if (w == LEAVES) {
@@ -219,6 +220,7 @@ public final class Nature {
         Minecraft mc = Minecraft.getInstance();
         int w = Settings.weather;
         if (w < 0 || mc.level == null || mc.player == null) return;
+        if (mc.screen instanceof MenuScreen) return; // the menu is slow enough without weather behind it
         int wide = g.guiWidth(), high = g.guiHeight();
         long time = System.currentTimeMillis() % 3_600_000;
         int turnX = (int) (mc.player.getYRot() * wide / 90), turnY = (int) (mc.player.getXRot() * high / 120);
@@ -226,8 +228,9 @@ public final class Nature {
         switch (w) {
             case SNOW, BLIZZARD -> {
                 if (w == BLIZZARD) haze(g, wide, high, 0xDCE8F8, 0x30);
-                if (own) flakes(g, time, turnX, turnY, w == BLIZZARD ? 260 : 130, w == BLIZZARD ? 420 : 45,
-                        w == BLIZZARD ? 160 : 55, 0xFFFFFF);
+                boolean storm = w == BLIZZARD; // lighter outside, where the game's own snow is falling too
+                snowfall(g, time, turnX, turnY, storm ? (own ? 220 : 140) : (own ? 170 : 100), storm ? 300 : 52,
+                        storm ? 380 : 14);
             }
             case HAIL -> {
                 haze(g, wide, high, 0x607088, 0x28);
@@ -261,14 +264,15 @@ public final class Nature {
                 streaks(g, time, turnX, turnY, own ? 150 : 90, 1, 12, 700, 40, 0xB0B00010);
             }
             case DRIZZLE -> {
-                if (own) streaks(g, time, turnX, turnY, 60, 1, 6, 420, 25, 0x60B8C8F0);
+                haze(g, wide, high, 0x8090A8, 0x14);
+                rainfall(g, time, turnX, turnY, own ? 130 : 80, 14, 520, 30, 0.55);
             }
             case 0, THUNDER, DOWNPOUR -> {
                 if (w != 0) haze(g, wide, high, 0x101828, w == DOWNPOUR ? 0x40 : 0x28);
-                if (own || w == DOWNPOUR) {
-                    streaks(g, time, turnX, turnY, w == DOWNPOUR ? 230 : 110, 1, w == DOWNPOUR ? 18 : 12,
-                            w == DOWNPOUR ? 950 : 700, w == DOWNPOUR ? 110 : 35, 0x80C0D4FF);
-                }
+                if (w == 0) haze(g, wide, high, 0x506078, 0x18);
+                boolean pouring = w == DOWNPOUR;
+                rainfall(g, time, turnX, turnY, pouring ? (own ? 240 : 170) : (own ? 150 : 90),
+                        pouring ? 46 : 32, pouring ? 1150 : 850, pouring ? 150 : 60, pouring ? 1 : 0.85);
             }
             default -> {
             }
@@ -301,6 +305,62 @@ public final class Nature {
                         (int) y + length * (k + 1) / 3 + 1, shade);
             }
         }
+    }
+
+    /**
+     * Rain in three depths, drawn at half a screen pixel so the drops stay thin. Each drop is a streak that
+     * fades away behind it; the few near ones are longer, faster and brighter.
+     */
+    private static void rainfall(GuiGraphics g, long time, int turnX, int turnY, int count, int tall, int speed,
+                                 int wind, double strength) {
+        int w = g.guiWidth() * 2, h = g.guiHeight() * 2;
+        g.pose().pushMatrix();
+        g.pose().scale(0.5F, 0.5F);
+        for (int i = 0; i < count; i++) {
+            int layer = i % 6 < 3 ? 0 : i % 6 < 5 ? 1 : 2; // half are far off, a sixth are close
+            double depth = layer == 0 ? 0.55 : layer == 1 ? 0.85 : 1.3;
+            int length = (int) (tall * depth * (0.8 + i % 5 * 0.1));
+            long x = Math.floorMod((long) (i * 7919L % 10007 + time * wind * 2 / 1000.0 * depth - turnX * 2 * depth),
+                    w + 40L) - 20;
+            long y = Math.floorMod((long) (i * 6547L % 9973 + time * speed * 2 / 1000.0 * depth - turnY * 2 * depth),
+                    h + 100L) - 80;
+            double lean = (double) wind / speed * length;
+            int head = (int) ((layer == 0 ? 70 : layer == 1 ? 112 : 160) * strength);
+            int thick = layer == 2 ? 2 : 1;
+            for (int k = 0; k < 2; k++) { // faint tail, bright head
+                int a = head * (k + 1) / 2;
+                int x0 = (int) (x + lean * k / 2);
+                g.fill(x0, (int) y + length * k / 2, x0 + thick, (int) y + length * (k + 1) / 2, a << 24 | 0xC4D6F6);
+            }
+        }
+        g.pose().popMatrix();
+    }
+
+    /** Snow in three depths: fine specks far off, round flakes nearer, a few big soft ones close by. */
+    private static void snowfall(GuiGraphics g, long time, int turnX, int turnY, int count, int speed, int wind) {
+        int w = g.guiWidth() * 2, h = g.guiHeight() * 2;
+        g.pose().pushMatrix();
+        g.pose().scale(0.5F, 0.5F);
+        for (int i = 0; i < count; i++) {
+            int kind = i % 13 == 0 ? 2 : i % 5 < 2 ? 1 : 0;
+            double depth = kind == 2 ? 1.5 : kind == 1 ? 1.0 : 0.55 + i % 4 * 0.08;
+            double sway = (Math.sin(time / (700.0 + i % 7 * 90) + i) * 14 + Math.sin(time / 260.0 + i * 2) * 3) * depth;
+            long x = Math.floorMod((long) (i * 7919L % 10007 + time * wind * 2 / 1000.0 * depth + sway
+                    - turnX * 2 * depth), w + 24L) - 12;
+            long y = Math.floorMod((long) (i * 6547L % 9973 + time * speed * 2 / 1000.0 * depth * (0.85 + i % 5 * 0.08)
+                    - turnY * 2 * depth), h + 24L) - 12;
+            int px = (int) x, py = (int) y;
+            if (kind == 0) {
+                g.fill(px, py, px + 2, py + 2, (100 + i % 4 * 25) << 24 | 0xEEF4FF);
+            } else if (kind == 1) { // a round flake: a bright middle with softened corners
+                g.fill(px + 1, py, px + 3, py + 4, 0xB4F8FAFF);
+                g.fill(px, py + 1, px + 4, py + 3, 0xB4F8FAFF);
+            } else { // close to your eye, so out of focus
+                g.fill(px, py + 1, px + 8, py + 7, 0x48FFFFFF);
+                g.fill(px + 2, py + 2, px + 6, py + 6, 0x90FFFFFF);
+            }
+        }
+        g.pose().popMatrix();
     }
 
     /** Soft dots that wobble as they fall (or rise, with a negative speed). */

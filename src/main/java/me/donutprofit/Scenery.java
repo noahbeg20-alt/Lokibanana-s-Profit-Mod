@@ -12,7 +12,10 @@ final class Scenery {
     private static Scene3D s;
     private static long now;
 
+    private static boolean wet; // a water map: the ship or the dock stays sitting in it
+
     static void draw(Scene3D scene, int game, double close, long time) {
+        wet = false;
         s = scene;
         now = time;
         if (game >= Extra.FIRST) {
@@ -69,16 +72,18 @@ final class Scenery {
         now = time;
         int kind = world(game);
         int[] ground = {0xFF1C1630, 0xFF14507A, 0xFF2E1A1A, 0xFF3A5A44, 0xFF2E5A2A, 0xFF20222E, 0xFF9A6438,
-                0xFF2A2630, 0, 0xFF1C2420, 0xFFB8CCE4, 0xFFE8A0C0};
-        if (kind != SPACE) { // three bands, darkening into the distance
+                0xFF2A2630, 0xFF3C3A50, 0xFF1C2420, 0xFFB8CCE4, 0xFFE8A0C0};
+        if (kind == STANDS || kind == PINES || kind == TREES || kind == CITY) {
+            lawn(-0.8);
+        } else if (ground[kind] != 0) { // one level floor to the edges of the view, darker far off
             for (int band = 0; band < 3; band++) {
-                slab(-620, -390 + band * 90, 620, -298 + band * 90, -32, tone(ground[kind], 0.7 + band * 0.15));
+                slab(-700, -420 + band * 100, 700, -318 + band * 100, -0.8, tone(ground[kind], 0.7 + band * 0.15));
             }
-            slab(-620, -120, 620, 210, -32, ground[kind]);
+            slab(-700, -120, 700, 460, -0.8, ground[kind]);
             for (int i = 0; i < 46; i++) {
                 double px = -560 + ((i * 0.6180339) % 1) * 1120, pz = -370 + ((i * 0.7548776) % 1) * 520;
                 Scene3D.Pose p = new Scene3D.Pose().move(px, -31.9, pz).turnY(i * 0.9);
-                s.blockNow(p, -18 - i % 23, 0, -7 - i % 9, 18 + i % 23, 0.05, 7 + i % 9,
+                s.blockNow(p.move(0, 31.2, 0), -18 - i % 23, 0, -7 - i % 9, 18 + i % 23, 0.05, 7 + i % 9,
                         i % 3 == 0 ? 0x2A000000 : i % 3 == 1 ? 0x16FFFFFF : 0x18000000);
             }
         }
@@ -94,7 +99,7 @@ final class Scenery {
             }
             prop(kind, i, px, pz, 0.75 + roll2 * 0.55);
         }
-        if (kind == STANDS) stands(excitement);
+        if (kind != SPACE && kind != ISLES) stadium(excitement, -1);
         if (kind == SPACE) {
             s.ball(-230, 120, -330, 46, 0xFF3A6CD8);
             s.ball(250, 60, -300, 24, 0xFFD07A48);
@@ -107,29 +112,59 @@ final class Scenery {
         }
     }
 
-    /** Terraced seating along the back with a bobbing crowd and waving flags. */
-    private static void stands(double excitement) {
-        for (int row = 0; row < 3; row++) {
-            double z = -122 - row * 17, y = -12 + row * 13;
-            solid(-240, -32, z - 17, 240, y, z, row % 2 == 0 ? 0xFF4A4660 : 0xFF3C3852);
-            for (int i = 0; i < 34; i++) {
-                double px = -232 + i * 14 + row % 2 * 7;
-                double jump = Math.max(0, Math.sin(now / (150.0 - excitement * 60) + i * 1.7 + row * 2.1))
-                        * (2 + excitement * 7);
-                int shirt = Arena.COLORS[(i * 3 + row * 5) % Arena.COLORS.length];
-                s.box(px, y + 4 + jump, z - 7, 7, 9, 5, shirt);
-                s.box(px, y + 11.5 + jump, z - 7, 5, 5, 5, i % 3 == 0 ? 0xFFB07850 : 0xFFE0AC80);
+    static boolean space(int game) {
+        return game == 6 || game == 21 || game >= Extra.FIRST && game < ArenaTricks.BOSS && world(game) == SPACE;
+    }
+
+    private static final int[] CROWD = {0xFF8E4A48, 0xFF45618C, 0xFF4E7A5C, 0xFFA88A4C, 0xFF6C5A86, 0xFF93607A,
+            0xFF4C7C86, 0xFFB8B4AC, 0xFFA0663C, 0xFF34363E};
+    private static final int[] ROOFS = {0xFF44526E, 0xFF7C4440, 0xFF486254, 0xFF8A7444};
+
+    private static void now(double x0, double y0, double z0, double x1, double y1, double z1, int color) {
+        s.blockNow(new Scene3D.Pose(), x0, y0, z0, x1, y1, z1, color);
+    }
+
+    /** The horse race's look for every game: roofed stands packed with people behind a white rail fence. */
+    private static void stadium(double excitement, double ground) {
+        for (int stand = 0; stand < 4; stand++) {
+            double sx = -374 + stand * 190;
+            int roof = ROOFS[stand];
+            for (int row = 3; row >= 0; row--) {
+                double z = -126 - row * 13, top = 9 + row * 10;
+                now(sx, ground, z - 13, sx + 168, top, z, row % 2 == 0 ? 0xFFB9BCC6 : 0xFFA4A8B4);
+                for (int k = 0; k < 13; k++) {
+                    int who = stand * 101 + k * 5 + row * 3;
+                    double hop = Math.max(0, Math.sin(now / (210.0 - excitement * 110) + who)) * (1.6 + excitement * 5);
+                    double cx = sx + 7 + k * 12.6 + row % 2 * 4;
+                    now(cx - 3, top + hop, z - 7, cx + 3, top + 8 + hop, z - 4, CROWD[who % CROWD.length]);
+                    now(cx - 2.2, top + 8 + hop, z - 7, cx + 2.2, top + 13 + hop, z - 4,
+                            who % 3 == 0 ? 0xFF9A6844 : 0xFFE8B890);
+                }
+            }
+            for (int end = 0; end <= 1; end++) {
+                now(sx + 3 + end * 160, ground, -180, sx + 6 + end * 160, 76, -177, 0xFFE8EAF0);
+            }
+            now(sx - 4, 72, -184, sx + 172, 77, -148, roof);
+            now(sx - 4, 69, -150, sx + 172, 72, -148, 0xFFF4F4F4);
+        }
+        for (double px = -364; px <= 364; px += 26) {
+            now(px - 1.3, ground, -117, px + 1.3, 14, -114.4, 0xFFF6F7FA);
+            if (px < 364) {
+                now(px, 11, -116.4, px + 26, 13, -115, 0xFFFFFFFF);
+                now(px, 5.5, -116.4, px + 26, 7.5, -115, 0xFFE6E8EE);
             }
         }
-        for (int i = 0; i < 7; i++) {
-            double px = -228 + i * 76, wave = Math.sin(now / 260.0 + i) * 4;
-            s.box(px, 38, -176, 3, 66, 3, 0xFFC8CCD8);
-            s.box(px + 11, 65 + wave, -175, 19, 12, 2, Arena.COLORS[i % Arena.COLORS.length]);
+    }
+
+    /** Mown stripes of grass to the edges of the view. */
+    private static void lawn(double top) {
+        for (int band = -18; band < 18; band++) {
+            slab(band * 40, -420, band * 40 + 40, 460, top, band % 2 == 0 ? 0xFF5C8A3A : 0xFF568234);
         }
     }
 
     private static void prop(int kind, int i, double px, double pz, double size) {
-        double y = -32;
+        double y = 0;
         switch (kind) {
             case ISLES -> {
                 s.box(px, y + 5, pz, 46 * size, 10, 30, 0xFFE8CC8A);
@@ -236,6 +271,17 @@ final class Scenery {
     static void around(Scene3D scene, int game, long time) {
         s = scene;
         now = time;
+        int under = switch (game) {
+            case 0 -> 0xFF3A2C58;
+            case 1 -> 0xFF34343E;
+            case 5 -> 0xFF241C3C;
+            case 8 -> 0xFF3A2450;
+            case 9 -> 0xFF2A2448;
+            default -> 0;
+        };
+        boolean boss = game == 50 || game == 52; // the third boss stands over lava
+        if (under != 0 || boss) lawn(-14);
+        stadium(0, under != 0 || boss ? -14 : -1);
         switch (game) {
             case 0 -> { // a funfair: a big wheel and striped tents
                 for (int side = -1; side <= 1; side += 2) {
@@ -342,7 +388,7 @@ final class Scenery {
             double z = z0 + ((i * 0.7548776 + 0.13) % 1) * area;
             double[] at = span.apply(z);
             double x = at[0] + 4 + ((i * 0.6180339 + 0.31) % 1) * Math.max(0, at[1] - at[0] - 8);
-            if (i < 22) { // patches, turned every which way
+            if (i < 6) { // patches, turned every which way
                 Scene3D.Pose p = new Scene3D.Pose().move(x, top + 0.06, z).turnY(i * 1.1);
                 s.blockNow(p, -5 - i % 7, 0, -2 - i % 4, 5 + i % 7, 0.04, 2 + i % 4,
                         i % 2 == 0 ? 0x26000000 : 0x18FFFFFF);
@@ -367,17 +413,9 @@ final class Scenery {
     private static void texture(double z0, double z1, DoubleFunction<double[]> span, double top, int color) {
         int r = color >> 16 & 255, gr = color >> 8 & 255, b = color & 255;
         double big = Math.min(1, (z1 - z0) / 200.0);
-        for (int i = 0; i < (int) (90 * big); i++) {
-            double z = z0 + (i * 0.6180339 % 1) * (z1 - z0 - 16);
-            double[] at = span.apply(z + 6);
-            double wide = 8 + i * 7 % 20, px = at[0] + (i * 0.7548776 % 1) * (at[1] - at[0] - wide);
-            int patch = tone(color, i % 2 == 0 ? 1.09 : 0.91);
-            slab(px, z + 2, px + wide, z + 8 + i % 5, top + 0.02, patch);
-            slab(px + wide * 0.2, z, px + wide * 0.75, z + 12 + i % 5, top + 0.03, patch);
-        }
         boolean grass = gr > r + 20 && gr > b + 15, sand = r > 170 && gr > 130 && b < gr - 30;
         boolean wood = r > gr + 25 && gr > b + 10 && r <= 190, white = r > 210 && gr > 225 && b > 235;
-        for (int i = 0; i < (int) (170 * big); i++) {
+        for (int i = 0; i < (int) (70 * big); i++) {
             double z = z0 + ((i * 0.4142135 + 0.3) % 1) * (z1 - z0 - 5);
             double[] at = span.apply(z);
             double px = at[0] + ((i * 0.3247179 + 0.1) % 1) * (at[1] - at[0] - 12);
@@ -386,7 +424,7 @@ final class Scenery {
                     solid(px + k * 2.2, top, z + k % 2, px + k * 2.2 + 1, top + 3 + (i + k) % 3, z + k % 2 + 1,
                             tone(color, 1.15 + k * 0.1));
                 }
-                if (i % 23 == 0) solid(px, top, z + 3, px + 2.5, top + 3, z + 5.5, i % 2 == 0 ? 0xFFFFE860 : 0xFFF4F4F8);
+                if (i % 41 == 0) solid(px, top, z + 3, px + 2.5, top + 3, z + 5.5, i % 2 == 0 ? 0xFFFFE860 : 0xFFF4F4F8);
             } else if (sand) {
                 if (i % 2 == 0) slab(px, z, px + 11, z + 0.9, top + 0.06, tone(color, 0.86));
                 if (i % 2 == 0) slab(px + 1, z + 1, px + 10, z + 1.8, top + 0.07, tone(color, 1.12));
@@ -419,11 +457,18 @@ final class Scenery {
     /** Ground of any outline, built from strips back to front. span gives {left, right} at each z. */
     static void land(double z0, double z1, DoubleFunction<double[]> span, double top, double deep,
                              int color, int side) {
+        if (top < -12) return; // layers that used to hang underneath
+        double sides = top > 0.5 ? deep : 0; // only things that stand up off the ground have sides
+        top = Math.max(0, top);
         int strips = 24;
         double d = (z1 - z0) / strips;
-        for (int k = 0; k < strips; k++) {
+        double[] across = span.apply((z0 + z1) / 2);
+        if (!wet && top <= 0.5 && color >>> 24 == 255 && across[1] - across[0] >= 360) {
+            slab(-700, -112, 700, 460, -0.6, color); // the main floor is the ground itself: no edge to it
+        }
+        for (int k = 0; sides > 0 && k < strips; k++) {
             double[] at = span.apply(z0 + (k + 0.5) * d);
-            solid(at[0], top - deep, z0 + k * d, at[1], top - 0.5, z0 + (k + 1) * d, side);
+            solid(at[0], Math.max(0, top - sides), z0 + k * d, at[1], top - 0.5, z0 + (k + 1) * d, side);
         }
         for (int k = 0; k < strips; k++) {
             double[] at = span.apply(z0 + (k + 0.5) * d);
@@ -448,15 +493,16 @@ final class Scenery {
     }
 
     static void sea(int deep, int foam) {
+        wet = true;
         for (int k = 0; k < 10; k++) {
-            slab(-460, -170 + k * 41, 460, -129 + k * 41, -18, tone(deep, 0.72 + k * 0.06));
+            slab(-700, -420 + k * 88, 700, -332 + k * 88, -0.8, tone(deep, 0.72 + k * 0.06));
         }
         for (int i = 0; i < 110; i++) {
             double wx = ((i * 97 + now / (35.0 + i % 4 * 12)) % 720) - 360, wz = (i * 53) % 330 - 145;
             double swell = Math.sin(now / 400.0 + i);
-            slab(wx, wz + 2, wx + 20 + swell * 7, wz + 4.5, -17.4, tone(deep, 0.78));
-            slab(wx + 2, wz, wx + 14 + swell * 7, wz + 1.4, -17, i % 3 == 0 ? foam : 0x50FFFFFF);
-            if (i % 9 == 0 && swell > 0.6) slab(wx + 8, wz - 3, wx + 10, wz - 1, -16.8, 0xFFFFFFFF);
+            slab(wx, wz + 2, wx + 20 + swell * 7, wz + 4.5, -0.4, tone(deep, 0.78));
+            slab(wx + 2, wz, wx + 14 + swell * 7, wz + 1.4, -0.2, i % 3 == 0 ? foam : 0x50FFFFFF);
+            if (i % 9 == 0 && swell > 0.6) slab(wx + 8, wz - 3, wx + 10, wz - 1, -0.1, 0xFFFFFFFF);
         }
     }
 
@@ -553,7 +599,7 @@ final class Scenery {
     }
 
     private static void volcanoIsland() {
-        sea(0xFF0E5C7E, 0x90D8F6FF);
+        slab(-700, -420, 700, 460, -0.7, 0xFFC9A45C); // desert sand all round
         island(0, 0, 252, 142, 0.05, -9, 12, 0xFFF4DC96, 0xFFC9A45C); // beach
         island(0, -8, 218, 116, 0.07, 0, 10, 0xFFE2BC6C, 0xFFA87C40);
         for (int k = 0; k < 8; k++) { // the volcano
@@ -625,10 +671,6 @@ final class Scenery {
     }
 
     private static void mountainTemple(double close) {
-        for (int i = 0; i < 16; i++) { // a sea of cloud under the peak
-            double cx = ((i * 131 + now / 90.0) % 640) - 320, cz = (i * 61) % 260 - 90;
-            slab(cx - 44, cz - 14, cx + 44, cz + 14, -70, 0x70FFF0F4);
-        }
         for (int k = 4; k >= 0; k--) {
             island(0, 0, 246 - k * 24, 138 - k * 12, 0.1, -14 - k * 13, 14, 0xFF6E5A72, 0xFF4A3A52);
         }
@@ -811,9 +853,9 @@ final class Scenery {
         for (int i = -5; i <= 5; i++) slab(i * 34 - 0.8, -96, i * 34 + 0.8, 96, 0.15, neon);
         for (int i = -2; i <= 2; i++) slab(-170, i * 34 - 0.8, 170, i * 34 + 0.8, 0.16, neon);
         for (int side = -1; side <= 1; side += 2) {
-            solid(side * 250 - 40, -14, -24, side * 250 + 40, -8, 24, 0xFF4A4470); // docking arms
+            solid(side * 250 - 40, 0, -24, side * 250 + 40, 5, 24, 0xFF4A4470); // docking arms
             for (int k = 0; k < 4; k++) { // solar panels
-                solid(side * 262 - 26, -10, -96 + k * 52, side * 262 + 26, -8, -52 + k * 52, 0xFF2A5AD0);
+                solid(side * 262 - 26, 0.5, -96 + k * 52, side * 262 + 26, 2, -52 + k * 52, 0xFF2A5AD0);
             }
             s.box(side * 150, 30, -108, 6, 64, 6, 0xFF8C93A6);
             s.box(side * 150, 66, -108, 12, 12, 12, (now / 300 + side) % 2 == 0 ? 0xFFFF3050 : 0xFF30F0FF);

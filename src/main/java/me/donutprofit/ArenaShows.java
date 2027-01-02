@@ -366,90 +366,129 @@ final class ArenaShows {
 
     // ---------------------------------------------------------------- race: a stadium
 
+    /** A horse facing the finish line, legs going as it gallops. step is 0 while it stands still. */
+    private static void horse(double x, double up, double z, double step, int i) {
+        int[] coats = {0xFF8A5A34, 0xFF3A2A22, 0xFFC89058, 0xFFE8E0D4, 0xFF6A3A22, 0xFF8C8A90};
+        int coat = coats[i % coats.length], mane = i % coats.length == 3 ? 0xFFB8AC98 : 0xFF241810;
+        for (int end = -1; end <= 1; end += 2) {
+            for (int side = -1; side <= 1; side += 2) {
+                double kick = step == 0 ? 0 : Math.sin(step + (end > 0 ? 0 : 2.4) + side * 0.5) * 5;
+                double lx = x + end * 8, lz = z + side * 2.6;
+                s.box(lx + kick * 0.5, up + 7, lz, 2.8, 6, 2.6, coat);
+                s.box(lx + kick, up + 2.6 + Math.max(0, kick) * 0.3, lz, 2.2, 5, 2.2, coat);
+                s.box(lx + kick, up + 0.8 + Math.max(0, kick) * 0.3, lz, 2.8, 1.6, 2.8, 0xFF17120E);
+            }
+        }
+        s.box(x, up + 13, z, 22, 8.5, 7.5, coat);
+        s.box(x - 1, up + 17.6, z, 9, 1.4, 8, color(i)); // saddle cloth in their colour
+        s.box(x + 11, up + 18, z, 5.5, 9, 5, coat); // neck
+        s.box(x + 9, up + 20, z, 2, 10, 2.4, mane);
+        s.box(x + 15, up + 22.5, z, 9, 5.5, 5, coat); // head
+        s.box(x + 20, up + 21.5, z, 3, 4, 4.4, mane);
+        s.box(x + 12.5, up + 26.5, z, 1.6, 3, 1.6, coat); // ear
+        s.box(x - 12.5, up + 14 + (step == 0 ? 0 : Math.sin(step) * 1.5), z, 4, 3, 2.4, mane);
+        s.box(x - 14.5, up + 10, z, 2.4, 7, 2.2, mane);
+    }
+
+    private static final int[] CROWD = {0xFFE8484E, 0xFF3B82F6, 0xFF35B86A, 0xFFF2B230, 0xFF9A5CF6,
+            0xFFEC5A9A, 0xFF22B8C8, 0xFFF4F4F4, 0xFFF97316, 0xFF2A2E3A};
+
     static void race() {
         double length = 1100;
         double[] d = new double[n];
-        int leader = 0;
         for (int i = 0; i < n; i++) {
             double base = i == winner ? Math.pow(p, 1.12) : (0.55 + luck(i, 3) * 0.4) * Math.pow(p, 0.9);
             d[i] = clamp(base + Math.sin(p * 30 + luck(i, 4) * 6) * 0.03 * Math.sin(p * Math.PI)) * length;
-            if (d[i] > d[leader]) leader = i;
         }
-        double gap = Math.min(26, 150.0 / n), half = n * gap / 2 + 8;
-        double close = ease((p - 0.82) / 0.18);
-        double look = d[leader] - 60 + close * 30;
+        Integer[] order = new Integer[n]; // front runner first
+        for (int i = 0; i < n; i++) order[i] = i;
+        java.util.Arrays.sort(order, (a, b) -> Double.compare(d[b], d[a]));
+        int leader = order[0];
+        int[] place = new int[n];
+        for (int k = 0; k < n; k++) place[order[k]] = k + 1;
 
-        s.sky(x, y, w, h, 0xFF2454A8, 0xFFFFB060, 0);
-        s.skyline(x, y, w, (int) (h * 0.4), 0xFF3B3A6A, 26, false);
-        g.fillGradient(x, y + (int) (h * 0.4), x + w, y + h, 0xFF2F8A3A, 0xFF155020);
-        sunburst(0xFFFFF0A0);
-        camera(-0.52 + Math.sin(p * 7) * 0.1, 0.46, 0.96 + close * 0.16, look, 12, 0,
-                d[winner], 0, (winner - (n - 1) / 2.0) * gap);
+        double gap = Math.max(5, Math.min(22, 120.0 / n)), half = n * gap / 2 + 8;
+        double close = ease((p - 0.82) / 0.18), t = ease(done);
+        double look = d[leader] - 55 + close * 25, winnerZ = (winner - (n - 1) / 2.0) * gap;
 
-        double from = Math.floor((look - 300) / 80) * 80;
-        for (double gx = from; gx < look + 320; gx += 80) { // mown grass
-            slab(gx, -12, -half - 24, gx + 40, -6, half + 60, 0xFF379447);
-            slab(gx + 40, -12, -half - 24, gx + 80, -6, half + 60, 0xFF2C7F3A);
+        s.sky(x, y, w, h, 0xFF5B9BF0, 0xFFCDE6FF, 0);
+        // a fixed three quarter view from beside the track
+        s.camera(-0.34, 0.40, lerp(1.0 + close * 0.12, 1.9, t) * Arena.viewZoom, lerp(look, d[winner], t),
+                lerp(10, 22, t), lerp(-14, winnerZ, t));
+
+        double from = Math.floor((look - 420) / 80) * 80, to = look + 460;
+        for (double gx = from; gx < to; gx += 80) { // mown grass, right to the edges
+            slab(gx, -3, -420, gx + 40, -1, 320, 0xFF62B83E);
+            slab(gx + 40, -3, -420, gx + 80, -1, 320, 0xFF56A836);
         }
-        for (int tier = 2; tier >= 0; tier--) { // grandstand with a crowd
-            double z = -half - 26 - tier * 14, top = 12 + tier * 13;
-            slab(look - 300, -6, z - 14, look + 320, top, z, tier % 2 == 0 ? 0xFF5B6180 : 0xFF474C68);
-            for (double cx = Math.floor((look - 250) / 11) * 11; cx < look + 260; cx += 11) {
-                int who = (int) (cx / 11) * 7 + tier * 3;
-                double hop = Math.max(0, Math.sin(now / (done > 0 ? 90.0 : 200.0) + who)) * (p > 0.8 ? 5 : 2);
-                dot(cx, top + 8 + hop, z - 5, 4, 5, color(who));
-                dot(cx, top + 12 + hop, z - 5, 3, 3, 0xFFE8B890);
+        for (double gx = from; gx < to; gx += 80) { // the sand track
+            slab(gx, -1, -half, gx + 80.5, 0, half, 0xFFCB9A63);
+            for (int k = 0; k < 14; k++) { // hoof marks and stones
+                double px = gx + (k * 0.6180339 % 1) * 76, pz = -half + (k * 0.7548776 % 1) * (half * 2 - 3);
+                slab(px, 0, pz, px + 3, 0.2, pz + 1.6, k % 2 == 0 ? 0xFFB48452 : 0xFFDBAE76);
             }
         }
-        slab(from, -10, -half - 3, look + 320, 0, half + 3, 0xFFF0F0F0);
-        for (int i = 0; i < n; i++) {
-            double pz = (i - (n - 1) / 2.0) * gap;
-            slab(from, 0, pz - gap / 2 + 0.6, look + 320, 0.4, pz + gap / 2 - 0.6, i % 2 == 0 ? 0xFFC65A34 : 0xFFB04C2B);
+        for (double gx = from; gx < to; gx += 22) { // little tufts along the grass
+            slab(gx, -1, half + 22 + (gx * 7 % 31 + 31) % 31, gx + 3, 3, half + 25 + (gx * 7 % 31 + 31) % 31, 0xFF3F8F2A);
         }
-        for (double mark = Math.ceil(from / 220) * 220; mark < look + 320; mark += 220) {
-            slab(mark, 0.4, -half, mark + 3, 0.8, half, 0xA0FFFFFF);
+        int[] roofs = {0xFF2F55C8, 0xFFD23A34, 0xFF2E9A55, 0xFFE8A422};
+        for (double sx = Math.floor((look - 420) / 190) * 190; sx < to; sx += 190) { // grandstands
+            int roof = roofs[Math.floorMod((int) (sx / 190), roofs.length)];
+            for (int row = 3; row >= 0; row--) {
+                double z = -half - 34 - row * 13, top = 9 + row * 10;
+                s.blockNow(new Scene3D.Pose(), sx, -1, z - 13, sx + 168, top, z,
+                        row % 2 == 0 ? 0xFFB9BCC6 : 0xFFA4A8B4);
+                for (int k = 0; k < 19; k++) {
+                    int who = Math.floorMod((int) (sx / 7) + k * 5 + row * 3, 997);
+                    double hop = Math.max(0, Math.sin(now / (done > 0 ? 90.0 : 210.0) + who)) * (p > 0.8 ? 4 : 1.6);
+                    double cx = sx + 5 + k * 8.8 + row % 2 * 3;
+                    dot(cx, top + 4 + hop, z - 5, 5, 8, CROWD[who % CROWD.length]);
+                    dot(cx, top + 10.5 + hop, z - 5, 4, 4, who % 3 == 0 ? 0xFF9A6844 : 0xFFE8B890);
+                }
+            }
+            for (int end = 0; end <= 1; end++) {
+                s.box(sx + 4 + end * 160, 38, -half - 88, 3, 76, 3, 0xFFE8EAF0);
+            }
+            s.box(sx + 84, 74, -half - 74, 176, 5, 36, roof);
+            s.box(sx + 84, 70.5, -half - 56, 176, 3, 2, 0xFFF4F4F4);
         }
-        for (int row = 0; row < 10; row++) { // finish line
+        for (int side = -1; side <= 1; side += 2) { // white post and rail fences
+            double fz = side * (half + 6);
+            for (double gx = Math.floor((look - 360) / 26) * 26; gx < look + 400; gx += 26) {
+                s.box(gx, 7, fz, 2.6, 14, 2.6, 0xFFF6F7FA);
+                s.box(gx + 13, 12, fz, 25, 2, 1.4, 0xFFFFFFFF);
+                if (side < 0) s.box(gx + 13, 6.5, fz, 25, 2, 1.4, 0xFFE6E8EE);
+            }
+        }
+        for (int row = 0; row < 8; row++) { // finish line
             for (int col = 0; col < 2; col++) {
-                double z0 = -half + row * half / 5;
-                slab(length + col * 9, 0.4, z0, length + col * 9 + 9, 1.4, z0 + half / 5,
-                        (row + col) % 2 == 0 ? 0xFFFFFFFF : 0xFF111111);
+                double z0 = -half + row * half / 4;
+                slab(length + col * 8, 0.2, z0, length + col * 8 + 8, 0.8, z0 + half / 4,
+                        (row + col) % 2 == 0 ? 0xFFFFFFFF : 0xFF17181C);
             }
         }
-        for (int side = -1; side <= (done > 0 ? -1 : 1); side += 2) { // gate; the near post moves out of the way
-            s.box(length + 9, 38, side * (half + 6), 7, 76, 7, GOLD);
-            s.ball(length + 9, 80, side * (half + 6), 6, 0xFFEF4444);
-        }
-        for (int k = 0; k < (done > 0 ? 0 : 14); k++) {
-            double z0 = -half - 6 + (k + 0.5) * (half + 6) / 7;
-            s.box(length + 9, 70, z0, 4, 12, (half + 6) / 7, k % 2 == 0 ? 0xFFFFFFFF : 0xFFEF4444);
+        for (int side = -1; side <= (done > 0 ? -1 : 1); side += 2) { // the post you finish between
+            s.box(length + 8, 34, side * (half + 6), 5, 68, 5, GOLD);
+            s.ball(length + 8, 70, side * (half + 6), 5, 0xFFEF4444);
         }
         for (int i = 0; i < n; i++) {
             double pz = (i - (n - 1) / 2.0) * gap;
-            double hurdle = d[i] % 220;
-            double jump = d[i] > 100 && hurdle < 44 ? Math.sin(hurdle / 44 * Math.PI) * 24 : 0;
-            for (double at = 220; at < length - 20; at += 220) {
-                if (Math.abs(at + 22 - look) < 300) {
-                    s.box(at + 22, 6, pz - gap * 0.3, 3, 12, 2, 0xFFDDDDDD);
-                    s.box(at + 22, 6, pz + gap * 0.3, 3, 12, 2, 0xFFDDDDDD);
-                    s.box(at + 22, 13, pz, 4, 4, gap - 3, 0xFFEF4444);
+            boolean running = p > 0 && p < 1;
+            double bob = running ? Math.abs(Math.sin(now / 95.0 + i)) * 2.5 : 0;
+            shade(d[i], 0.4, pz, 10);
+            if (running) {
+                for (int k = 1; k <= 3; k++) { // sand kicked up
+                    double puff = (now / 260.0 + k * 0.33 + i * 0.2) % 1;
+                    s.box(d[i] - 14 - puff * 26, 2 + puff * 8, pz + Math.sin(k * 7 + i) * 4, 2 + puff * 4,
+                            2 + puff * 4, 2, alpha(0xE2BE8C, 0.7 * (1 - puff)));
                 }
             }
-            if (d[i] < length * 0.02 + 1) s.box(-14, 3, pz, 8, 6, gap - 4, color(i)); // starting blocks
-            shade(d[i], 0.9, pz, 9);
-            if (p > 0.01 && p < 1) {
-                for (int k = 1; k <= 3; k++) { // dust and a colour streak
-                    double puff = (now / 220.0 + k * 0.33 + i * 0.2) % 1;
-                    s.box(d[i] - 8 - puff * 30, 2 + puff * 7, pz + Math.sin(k * 7 + i) * 3, 3 + puff * 4,
-                            3 + puff * 4, 3, alpha(0xE8C8A0, 0.55 * (1 - puff)));
-                }
-                s.box(d[i] - 22, 1.5, pz, 24, 1, 3, alpha(color(i), 0.8));
+            horse(d[i], bob, pz, running ? now / 95.0 + i : 0, i);
+            figure(i, at(d[i] - 2, 11 + bob, pz, Math.PI / 2, 0.9), 0, running ? 0.5 : 0);
+            if (n <= 16 || place[i] <= 3 || i == winner && done > 0) {
+                UNNAMED.remove(i);
+                s.ranked(names.get(i), d[i] - 2, 37 + bob, pz, place[i] <= 3 ? place[i] : 0);
             }
-            stand(i, d[i], jump, pz, Math.PI / 2, done > 0 && i == winner ? 1.05 : Math.max(0.85, Math.min(1.05, gap / 18)),
-                    p > 0 && p < 1 ? swing(i) * 1.7 : 0);
-            s.box(d[i], 35 + jump, pz, 4, 4, 4, color(i));
-            if (i == leader && p > 0.01) tag(i, d[i], 33 + jump, pz, true);
-            else if (done > 0 && i == winner) tag(i, d[i], 33, pz, true);
         }
         Games.click(leader * 100 + (int) (p * 20));
         s.flush();

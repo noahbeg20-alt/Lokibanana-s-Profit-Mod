@@ -13,6 +13,8 @@ final class Settings {
     static int menuScale = 100; // percent
     static int popupStyle = 4, popupAnim = 0, popupSeconds = 3;
     static double popupFrom = 0, soundFrom = 0;
+    static int gameVolume = 80; // just the games, 0 is silent
+    static int payGuard = 10; // ask again before paying this many million or more, 0 is off
     static int giveawaySeconds = 300, gameLength = 0; // 0: each game has its own
     static int sky = -1, weather = -1; // -1: leave the game as it is
     static String twitch = "", youtube = "", command = "!loki";
@@ -101,6 +103,8 @@ final class Settings {
             // the old usual word becomes the new one, once; anything typed in since is left alone
             if (command.equals("!join") && p.getProperty("lokiWord") == null) command = "!loki";
             giveawaySeconds = Math.clamp(Integer.parseInt(p.getProperty("giveawaySeconds", "300")), 5, 86400);
+            gameVolume = Math.clamp(Integer.parseInt(p.getProperty("gameVolume", "80")), 0, 100);
+            payGuard = Math.clamp(Integer.parseInt(p.getProperty("payGuard", "10")), 0, 1_000_000);
             gameLength = Math.clamp(Integer.parseInt(p.getProperty("gameLength", "0")), 0, 3600);
             giveawayStyle = Math.floorMod(Integer.parseInt(p.getProperty("giveawayStyle", "0")), Giveaway.STYLES.length);
             giveawayColor = Math.floorMod(Integer.parseInt(p.getProperty("giveawayColor", "0")), Giveaway.CARD_COLORS.length);
@@ -200,6 +204,8 @@ final class Settings {
             p.setProperty("youtube", youtube);
             p.setProperty("command", command);
             p.setProperty("giveawaySeconds", String.valueOf(giveawaySeconds));
+            p.setProperty("gameVolume", String.valueOf(gameVolume));
+            p.setProperty("payGuard", String.valueOf(payGuard));
             p.setProperty("gameLength", String.valueOf(gameLength));
             p.setProperty("giveawayStyle", String.valueOf(giveawayStyle));
             p.setProperty("lokiWord", "done");

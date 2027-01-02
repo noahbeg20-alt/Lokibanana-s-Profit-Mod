@@ -135,6 +135,12 @@ final class Lyrics {
     /** One lyric line centred on (cx, cy), in the chosen font, moving as asked. */
     static void line(GuiGraphics g, Font font, String words, float cx, float cy, int room, float scale,
                      int anim, float p, boolean leaving, int rgb, boolean glow, float tilt) {
+        line(g, font, words, cx, cy, room, scale, anim, p, leaving, rgb, glow, tilt, -1);
+    }
+
+    /** The same, with only the first sung letters lit (a part letter is part lit); -1 lights all of it. */
+    static void line(GuiGraphics g, Font font, String words, float cx, float cy, int room, float scale,
+                     int anim, float p, boolean leaving, int rgb, boolean glow, float tilt, double sung) {
         LyricStyle.Move m = LyricStyle.move(anim, p, leaving);
         if (Settings.lyricCaps) words = words.toUpperCase(java.util.Locale.ROOT);
         long time = System.currentTimeMillis();
@@ -163,7 +169,17 @@ final class Lyrics {
         if (tilt != 0) g.pose().rotate(tilt);
         fit *= pulse;
         g.pose().scale(fit * Math.max(0.01F, m.sx()), fit * Math.max(0.01F, m.sy()));
-        if (anim == 9 && p < 1) { // wave: letter by letter
+        if (sung >= 0) {
+            boolean wave = anim == 9 && p < 1;
+            if (anim == 14) {
+                Component ghost = styled(words.substring(0, Math.min(letters, words.length())), Settings.lyricFont);
+                int apart = torn ? 4 : 1;
+                g.drawString(font, ghost, -width / 2 - apart, -4, see(m.alpha() * 0.5F, 0xFF0040), false);
+                g.drawString(font, ghost, -width / 2 + apart, -3, see(m.alpha() * 0.5F, 0x00E5FF), false);
+            }
+            sweep(g, font, words, -width / 2, Math.min(letters, words.length()), sung, rgb, m.alpha(), glow,
+                    wave ? (leaving ? p : 1 - p) : 0, p);
+        } else if (anim == 9 && p < 1) { // wave: letter by letter
             int x = -width / 2;
             for (int i = 0; i < words.length(); i++) {
                 Component letter = styled(String.valueOf(words.charAt(i)), Settings.lyricFont);
@@ -209,31 +225,37 @@ final class Lyrics {
         g.pose().pushMatrix();
         g.pose().translate(cx, cy);
         g.pose().scale(fit, fit);
-        int whole = (int) Math.max(0, Math.min(words.length(), letters));
-        int lit = font.width(styled(words.substring(0, whole), Settings.lyricFont));
-        if (whole < words.length()) { // part of the way across the next letter
-            lit += (int) Math.round((letters - whole)
-                    * font.width(styled(words.substring(whole, whole + 1), Settings.lyricFont)));
-        } else {
-            lit += 2;
-        }
-        int x = -width / 2;
-        g.drawString(font, shown, x, -4, see(0.9F, 0x8A8A8A), true);
-        if (lit > 0) {
-            g.enableScissor(x - 3, -10, x + lit, 12);
-            if (Settings.lyricColor == LyricStyle.NEON) {
-                for (int left = -3; left < lit; left += 3) {
-                    long time = System.currentTimeMillis();
-                    g.enableScissor(x + left, -10, x + left + 3, 12);
-                    g.drawString(font, shown, x, -4, see(1F, LyricStyle.neon(left / 90.0 - time / 900.0)), false);
-                    g.disableScissor();
-                }
-            } else {
-                text(g, font, shown, x, -4, rgb, 1F, glow);
-            }
-            g.disableScissor();
-        }
+        sweep(g, font, words, -width / 2, words.length(), letters, rgb, 1F, glow, 0, 0);
         g.pose().popMatrix();
+    }
+
+    /**
+     * Letters one at a time: grey until they are sung, then the chosen colour. The one being sung fades
+     * across, so the light slides along the words without jumping.
+     */
+    private static void sweep(GuiGraphics g, Font font, String words, int x, int count, double sung, int rgb,
+                              float alpha, boolean glow, float wave, float p) {
+        long time = System.currentTimeMillis();
+        for (int i = 0; i < count; i++) {
+            String one = String.valueOf(words.charAt(i));
+            Component letter = styled(one, Settings.lyricFont);
+            float lit = (float) Math.max(0, Math.min(1, sung - i));
+            lit = lit * lit * (3 - 2 * lit);
+            int to = Settings.lyricColor == LyricStyle.NEON ? LyricStyle.neon(x / 90.0 - time / 900.0) : rgb;
+            int lift = wave == 0 ? 0 : Math.round((float) Math.sin(i * 0.7 + p * 9) * 7 * wave);
+            if (!one.equals(" ")) {
+                if (glow && alpha * lit * 0.16F * 255 >= 8) { // a thin, even halo that keeps the letter sharp
+                    for (int d = -1; d <= 1; d += 2) {
+                        g.drawString(font, letter, x + d, -4 + lift, see(alpha * lit * 0.16F, to), false);
+                        g.drawString(font, letter, x, -4 + lift + d, see(alpha * lit * 0.16F, to), false);
+                    }
+                }
+                // see-through until it is sung, then solid, with a soft drop shadow
+                float solid = alpha * (0.34F + 0.66F * lit);
+                if (solid * 255 >= 8) g.drawString(font, letter, x, -4 + lift, see(solid, to), true);
+            }
+            x += font.width(letter);
+        }
     }
 
     private static void text(GuiGraphics g, Font font, Component words, int x, int y, int rgb, float alpha,
@@ -390,6 +412,12 @@ final class Lyrics {
                 Settings.lyricSize = p.size();
                 Settings.lyricBox = p.box();
                 Settings.lyricAround = p.around();
+                if (p.name().equals("Word Flow")) {
+                    Settings.lyricMode = LyricWords.ONE;
+                    Settings.lyricCaps = false;
+                    Settings.lyricTilt = false;
+                    Settings.lyricHold = 0;
+                }
                 Settings.save();
             });
         }
@@ -559,7 +587,8 @@ final class Lyrics {
             return;
         }
         List<Music.Line> now = lines;
-        if (!Settings.music || !Settings.lyricsHud || now.isEmpty() || Music.title.isEmpty()) return;
+        // nothing on screen while the song is paused
+        if (!Settings.music || !Settings.lyricsHud || now.isEmpty() || Music.title.isEmpty() || !Music.playing) return;
         long time = at();
         int i = Music.current(now, time);
         // the box and the lines around only make sense when a whole line sits in one place
